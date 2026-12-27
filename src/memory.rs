@@ -105,7 +105,10 @@ impl Weights {
 
     /// The same without a copy, where the bytes lie as the processor wants them.
     pub fn borrowed(bytes: &'static [u8]) -> Self {
-        if cfg!(target_endian = "big") || !(bytes.as_ptr() as usize).is_multiple_of(64) {
+        if cfg!(target_os = "linux")
+            || cfg!(target_endian = "big")
+            || !(bytes.as_ptr() as usize).is_multiple_of(64)
+        {
             return Self::copied(bytes);
         }
         Weights { at: bytes.as_ptr().cast(), len: bytes.len() / 2, own: None }
