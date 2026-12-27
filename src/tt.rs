@@ -43,7 +43,7 @@ impl Packed {
         )
     }
     fn matches(self, key: u64) -> bool {
-        (self.0 ^ key) >> KEY == 0 && !self.empty()
+        ((self.0 ^ key) >> KEY == 0) & !self.empty()
     }
     fn empty(self) -> bool {
         self.0 >> 39 & 3 == 0
@@ -125,41 +125,42 @@ impl Table {
         prefetch(self.bucket(key));
     }
     pub fn get(&self, key: u64) -> Option<Entry> {
-        let slots = self.bucket(key).0.iter().map(|s| Packed(s.load(Relaxed)));
-        slots.into_iter().find(|p| p.matches(key)).map(Packed::entry)
+        let bucket = &self.bucket(key).0;
+        Self::find(bucket, key).map(|i| Packed(bucket[i].load(Relaxed)).entry())
+    }
+    /// The slot holding this position. Every slot is looked at: where the search would stop
+    /// is anyone's guess, and a processor that guesses wrong loses more than the looking costs.
+    #[inline]
+    fn find(bucket: &[AtomicU64; 8], key: u64) -> Option<usize> {
+        let hit = |(i, s): (usize, &AtomicU64)| (Packed(s.load(Relaxed)).matches(key) as u32) << i;
+        let hits = bucket.iter().enumerate().map(hit).fold(0, |a, b| a | b);
+        (hits != 0).then(|| hits.trailing_zeros() as usize)
     }
     pub fn put(&self, key: u64, mv: Move, score: i32, depth: i32, bound: Bound) {
-        let (b, age) = (self.bucket(key), self.age.load(Relaxed));
+        let (bucket, age) = (&self.bucket(key).0, self.age.load(Relaxed));
         // The slot already holding this position, else the least useful one:
         // empty first, then entries from earlier searches, then the shallowest.
-        let mut target = &b.0[0];
-        let mut worst = i32::MAX;
-        let mut old = None;
-        for s in &b.0 {
-            let p = Packed(s.load(Relaxed));
-            if p.matches(key) {
-                (target, old) = (s, Some(p));
-                break;
-            }
-            let value = match p.empty() {
-                true => -1000,
-                false => p.depth() - if p.age() == age { 0 } else { 256 },
-            };
-            if value < worst {
-                (target, worst) = (s, value);
-            }
-        }
         let mut mv = mv;
-        if let Some(p) = old {
+        let target = if let Some(i) = Self::find(bucket, key) {
+            let p = Packed(bucket[i].load(Relaxed));
             if p.age() == age && bound != Bound::Exact && depth + 3 < p.depth() {
                 return;
             }
             if mv.is_none() {
                 mv = p.entry().mv;
             }
-        }
+            i
+        } else {
+            // Usefulness above the slot's number, so one minimum finds the slot.
+            let useful = |(i, s): (usize, &AtomicU64)| {
+                let p = Packed(s.load(Relaxed));
+                let current = ((p.age() == age) as u32) << 8;
+                ((current + p.depth() as u32 + 1) * !p.empty() as u32) << 3 | i as u32
+            };
+            bucket.iter().enumerate().map(useful).fold(u32::MAX, u32::min) as usize & 7
+        };
         let depth = depth.clamp(0, 127) as u8;
-        target.store(
+        bucket[target].store(
             Packed::new(key, Entry { mv, score: score as i16, depth, bound }, age).0,
             Relaxed,
         );
