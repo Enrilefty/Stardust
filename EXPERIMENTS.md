@@ -160,6 +160,18 @@ Side by side on one RTX 4090 for equal time, about 25 hours in all and at most $
 
 **What decides:** the games of the finished networks. A lower error is not success.
 
+### After 3.4 hours of training
+
+Version 4 is the newest search with each network, played on 28 December beside the training, one thread, 256 MB, five-piece tables, level openings, both engines of a game on the same core. No game was lost on time. Won, drawn, lost for version 4:
+
+| Network | Stockfish 19, 40 moves in 15 min | Stockfish 19, 40 in 2 min | Stockfish 19, 2 min + 1 s | Newest search with its own network, 40 in 2 min | the same, 2 min + 1 s |
+|---|---|---|---|---|---|
+| 1,024 → 16 → 32 | 0 1 1 | 1 1 5 | 1 2 5 | 0 3 2 | 1 5 0 |
+| 1,024 → 32 → 32 | 0 0 1 | 0 2 4 | 0 4 4 | 0 4 2 | 2 2 2 |
+| 704 → 16 → 32 | 0 1 0 | 0 2 4 | 0 3 4 | 1 3 2 | 0 3 3 |
+
+Together against Stockfish 19 at full strength: **+2 =16 −28** (22%). Together against the present network with the same search: +4 =20 −11. Far too few games to rank the three. At equal positions (30,000 a move, about 300 to 350 games each, half an hour earlier) they stood at −85 ± 26, −98 ± 25 and −92 ± 30 against the present network. Games: [records/v4/hour-3-formats.pgn](records/v4/hour-3-formats.pgn).
+
 ## 7. Everything before version 4
 
 Elo at 60 s + 0.6 s against the version of that day unless said otherwise. **A range that includes zero shows no gain.** The commits, benches and game counts are in [AGENTS.md](AGENTS.md); [BRANCHES.md](BRANCHES.md) lists all branches.
