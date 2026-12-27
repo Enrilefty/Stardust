@@ -55,6 +55,7 @@ FLAT = [0] * 32
 NOVA_KINGS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 13, 13] + [14, 14, 15, 15] * 4
 NOVA_BUCKETS, NOVA_L2, NOVA_L3 = 16, 16, 32
 NOVA_QP = 127  # the pairwise product's int8 scale in the engine
+PACKED = True  # feature lists of 32 pieces, not 64 squares; the sums are the same
 STREAM_CHUNK, STREAM_MIX = 4096, 2048  # --stream: positions per chunk, chunks mixed (8M a block)
 
 
@@ -89,16 +90,24 @@ def decode(rec, kings, rows):
     piece = nibbles.gather(1, rank)  # piece on each square, if any
     flip = b[:, 24:25]
     empty = bits == 0
-    own = piece * 64 + sq
-    opp = (piece + 6) % 12 * 64 + (sq ^ flip)
     # Each side's king square in its own view picks its bucket.
     own_king = ((piece == 5) & ~empty).float().argmax(1, keepdim=True)
     opp_king = ((piece == 11) & ~empty).float().argmax(1, keepdim=True) ^ flip
+    if PACKED:  # one entry a piece instead of one a square: at most 32, and half the lookups
+        at = torch.full((len(b), 33), 64, device=b.device)
+        at.scatter_(1, torch.where(empty, 32, rank), sq.expand(len(b), 64))
+        at = at[:, :32]
+        at = at.masked_fill(torch.arange(32, device=b.device) >= bits.sum(1, keepdim=True), 64)
+        blank, where, what = at == 64, at.clamp(max=63), nibbles
+    else:
+        blank, where, what = empty, sq, piece
+    own = what * 64 + where
+    opp = (what + 6) % 12 * 64 + (where ^ flip)
     slot = lambda k: kings[k // 8 * 4 + k % 8] * FEATURES
-    own_b = (own + slot(own_king)).masked_fill(empty, rows)
-    opp_b = (opp + slot(opp_king)).masked_fill(empty, rows)
-    own = own.masked_fill(empty, FEATURES)
-    opp = opp.masked_fill(empty, FEATURES)
+    own_b = (own + slot(own_king)).masked_fill(blank, rows)
+    opp_b = (opp + slot(opp_king)).masked_fill(blank, rows)
+    own = own.masked_fill(blank, FEATURES)
+    opp = opp.masked_fill(blank, FEATURES)
     bucket = b[:, 25]
     if NOVA:  # piece-count bucket, plus 8 when a queen is on the board
         queens = (((piece == 4) | (piece == 10)) & ~empty).any(1)
