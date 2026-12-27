@@ -173,3 +173,17 @@ Hidden layers win by 11% on game positions and lose by 20 to 24% inside the sear
 A second test was already running when this was found: `--unlevel 4` gives game positions 60 or more centipawns from level five times the weight (`stardust-shapes-4`).
 
 **No architecture will be chosen by average error alone.** Every candidate also plays.
+
+### What each part of the network is worth (27 December)
+
+Measured in the engine on 20,000 Leela positions and 7,818 positions sampled inside searches. "Error" here is of the score alone.
+
+**Half of the first hidden layer never worked.** In `two` and `two-flat`, 4 to 12 of each bucket's 16 L2 neurons give 0 for every position. Their weights still have the size of the random start (mean 0.0156, against 0.04 to 0.09 for the working ones): they stopped almost at once and learned nothing after that. The cause is in our trainer: hidden neurons started with a bias of 0, and a neuron below 0 for every position gets no gradient. It shows again in a small run at full width: neurons awake 100%, then 91%, 69%, 62%, 59% over the first four passes. `three-warm`, which started from a trained first layer, kept nearly all of them. The trainer now starts hidden neurons at 0.5 and lets clipped ones keep 1% of their gradient; in the same small run 100% stay awake. That run (0.6M positions) had a slightly higher error with the fix, 0.00470 against 0.00456, and is far too small to judge by. So every hidden-layer result above was measured on a half-asleep layer, and `shapes-5` repeats the comparison.
+
+**The held-out error in the tables above mixes two skills:** the score, and how well the network predicts its own error (weight 0.05). Differences of a percent, such as `pawns-flat` against `two-flat`, may come from either. The trainer now prints them apart.
+
+**What the second output costs.** In a network without hidden layers, 105 to 115 ns for both outputs against 85 to 90 ns for the score alone, about a fifth (quiescence already asks for the score alone). With hidden layers the difference is too small to measure: it is 64 multiplications at the very end.
+
+**Nothing is plainly useless in the first layer.** Every pair of neurons is on in some positions. Removing the 32 weakest of 512 pairs costs 7 to 15% more error on Leela positions, and about nothing (−1 to +2%) on search positions. Holding the squared half of L2's outputs at its mean costs 55 to 58%, and holding all of L3 costs 34 to 38%: both layers earn their place. Single L3 neurons hardly matter, so 32 may be more than needed.
+
+`shapes-5` (400 million positions each): the fix, the old start, L2 of 8 and 32, L3 of 16, and a network that does not learn its expected error at all.

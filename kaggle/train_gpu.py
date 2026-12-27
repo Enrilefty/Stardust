@@ -43,6 +43,7 @@ FEATURES, BUCKETS, QA, QB, SCALE = 768, 8, 255, 64, 400
 RECORD = 32
 HELD_OUT = 200_000
 U = 0.05  # weight of the second output, which learns the first one's error
+PARTS = []  # of the last held-out measurement: the score's part, the expected error's, positions
 LIMIT = 1.98  # keeps quantised weights inside their integer ranges
 # King bucket for each king square (rank * 4 + file, from that side's view, after
 # mirroring onto files a to d). Must match KING_LAYOUT in src/nnue.rs.
@@ -171,6 +172,25 @@ NOVA = False  # set by --arch nova
 MENTOR = False  # set by --arch mentor
 
 
+LEAK = 0.01   # share of the learning signal that a clipped hidden neuron still gets
+START = 0.5   # the bias hidden neurons start with: the middle of their range
+
+
+def clip(x):
+    """0 to 1, as the engine computes it, but a neuron outside the range still learns a little.
+    Without that, one that is below 0 for every position can never come back. In the networks of
+    27 December, which also started from a bias of 0, that was half of the first hidden layer."""
+    y = x.clamp(0, 1)
+    return y + LEAK * (x - x.detach()) if LEAK else y
+
+
+def awake(c, bucket):
+    """The share of (bucket, neuron) pairs that some position of this batch switches on."""
+    on = torch.zeros(NOVA_BUCKETS, c.shape[1], device=c.device).index_add_(0, bucket, (c > 0).float())
+    seen = torch.bincount(bucket, minlength=NOVA_BUCKETS) > 100
+    return (on[seen] > 0).float().mean().detach()
+
+
 class Nova(torch.nn.Module):
     """L1 (factorised king buckets) -> pairwise product -> per-bucket deep head
     with a skip connection, two outputs: score and its expected error."""
@@ -184,10 +204,10 @@ class Nova(torch.nn.Module):
         self.fb = torch.nn.Parameter((torch.rand(hidden) - 0.5) * 0.1 + 0.25)
         nb, l2, l3 = NOVA_BUCKETS, NOVA_L2, NOVA_L3
         r = lambda *n: torch.nn.Parameter((torch.rand(*n) - 0.5) * 2 / math.sqrt(n[-1]))
-        self.w2, self.b2 = r(nb, l2, hidden), torch.nn.Parameter(torch.zeros(nb, l2))
-        self.w3, self.b3 = r(nb, l3, 2 * l2), torch.nn.Parameter(torch.zeros(nb, l3))
+        self.w2, self.b2 = r(nb, l2, hidden), torch.nn.Parameter(torch.full((nb, l2), START))
+        self.w3, self.b3 = r(nb, l3, 2 * l2), torch.nn.Parameter(torch.full((nb, l3), START))
         if l4:  # a third hidden layer, between L3 and the output
-            self.w5, self.b5 = r(nb, l4, l3), torch.nn.Parameter(torch.zeros(nb, l4))
+            self.w5, self.b5 = r(nb, l4, l3), torch.nn.Parameter(torch.full((nb, l4), START))
         self.w4, self.b4 = r(nb, 2, (l4 or l3) + 2 * l2), torch.nn.Parameter(torch.zeros(nb, 2))
         self.zero_padding()
 
@@ -213,12 +233,14 @@ class Nova(torch.nn.Module):
         n = len(bucket)
         y = (act @ self.w2.reshape(-1, self.h).t()).view(n, NOVA_BUCKETS, NOVA_L2)
         y = y[torch.arange(n, device=y.device), bucket] + self.b2[bucket]
-        c = y.clamp(0, 1)
+        c = clip(y)
+        self.awake = awake(c, bucket), None
         d = torch.cat([c, c * c], 1)
-        z = (torch.bmm(self.w3[bucket], d.unsqueeze(2)).squeeze(2) + self.b3[bucket]).clamp(0, 1)
+        z = clip(torch.bmm(self.w3[bucket], d.unsqueeze(2)).squeeze(2) + self.b3[bucket])
         if self.l4:
-            z = (torch.bmm(self.w5[bucket], z.unsqueeze(2)).squeeze(2) + self.b5[bucket]).clamp(0, 1)
+            z = clip(torch.bmm(self.w5[bucket], z.unsqueeze(2)).squeeze(2) + self.b5[bucket])
         out = torch.bmm(self.w4[bucket], torch.cat([z, d], 1).unsqueeze(2)).squeeze(2) + self.b4[bucket]
+        self.awake = self.awake[0], awake(z, bucket)
         self.busy = (act > 0).float().mean().detach()  # share of L2's inputs the engine must visit
         return out[:, 0], out[:, 1]
 
@@ -358,8 +380,8 @@ class Tide(torch.nn.Module):
         nb, l2, l3 = NOVA_BUCKETS, NOVA_L2, NOVA_L3
         r = lambda *n: torch.nn.Parameter((torch.rand(*n) - 0.5) * 2 / math.sqrt(n[-1]))
         z = lambda *n: torch.nn.Parameter(torch.zeros(*n))
-        self.w2, self.b2 = r(nb, l2, hidden), z(nb, l2)
-        self.w3, self.b3 = r(nb, l3, 2 * l2), z(nb, l3)
+        self.w2, self.b2 = r(nb, l2, hidden), torch.nn.Parameter(torch.full((nb, l2), START))
+        self.w3, self.b3 = r(nb, l3, 2 * l2), torch.nn.Parameter(torch.full((nb, l3), START))
         self.w4, self.b4 = r(nb, 2, l3 + 2 * l2), z(nb, 2)
         # The slow network: one row a (king square, pawn or king) pair and one shared by all
         # king squares, then a hidden layer. Its outputs start at zero: no change at first.
@@ -465,7 +487,8 @@ class Tide(torch.nn.Module):
         n = len(bucket)
         y = (act @ self.w2.reshape(-1, self.h).t()).view(n, NOVA_BUCKETS, l2)
         y = y[torch.arange(n, device=y.device), bucket] + self.b2[bucket]
-        c = y.clamp(0, 1)
+        c = clip(y)
+        self.awake = awake(c, bucket), None
         d = torch.cat([c, c * c], 1)
         w3, b3 = self.w3[bucket], self.b3[bucket]
         if self.head:
@@ -477,8 +500,9 @@ class Tide(torch.nn.Module):
         z = torch.bmm(w3, d.unsqueeze(2)).squeeze(2) + b3
         if self.scales:
             z = z * (1 + t[:, 2 * l2 : 2 * l2 + l3]).clamp(0, 4) + t[:, 2 * l2 + l3 :]
-        z = z.clamp(0, 1)
+        z = clip(z)
         out = torch.bmm(self.w4[bucket], torch.cat([z, d], 1).unsqueeze(2)).squeeze(2) + self.b4[bucket]
+        self.awake = self.awake[0], awake(z, bucket)
         self.busy = (act > 0).float().mean().detach()
         return out[:, 0], out[:, 1]
 
@@ -704,6 +728,8 @@ def loss_of(net, rec, kings, train=False):
         # calling draws. The weight grows to 1 + UNLEVEL at 60 centipawns (0.15) and stays there.
         w = 1 + UNLEVEL * (score.abs() / 0.15).clamp(max=1)
         per = per * (w / w.mean())
+    if not train:
+        PARTS.append((per.mean().item(), ((u - error) ** 2).mean().item(), len(per)))
     return (per + U * (u - error) ** 2).mean() + order
 
 
@@ -844,6 +870,7 @@ class Uploader:
 
 
 def main():
+    global LEAK, START, U, NOVA_L2, NOVA_L3
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="", help="binary files, separated by commas (or --watch)")
     ap.add_argument("--out", default="stardust.nnue")
@@ -856,6 +883,11 @@ def main():
     ap.add_argument("--hf-repo", default="", help="for example name/stardust-nnue")
     ap.add_argument("--hours", type=float, default=0, help="train for this long instead of --epochs")
     ap.add_argument("--result-weight", type=float, default=0.1)
+    ap.add_argument("--l2", type=int, default=NOVA_L2, help="nova, tide: neurons in the first hidden layer (the engine reads 16)")
+    ap.add_argument("--l3", type=int, default=NOVA_L3, help="nova, tide: neurons in the second hidden layer (the engine reads 32)")
+    ap.add_argument("--error-weight", type=float, default=U, help="weight of learning the score's expected error")
+    ap.add_argument("--leak", type=float, default=LEAK, help="learning signal of clipped hidden neurons")
+    ap.add_argument("--start", type=float, default=START, help="bias that hidden neurons start with")
     ap.add_argument("--unlevel", type=float, default=0, help="extra weight on positions that are not level")
     ap.add_argument("--hard", type=float, default=0,
                     help="hard-example weighting: 0 off; 1 gives a position with twice the mean error 1.5x the weight")
@@ -902,6 +934,7 @@ def main():
         args.stream = True
     # A warm start only needs to adjust a trained network; a full rate undoes it.
     args.lr = args.lr or (0.0003 if args.init else 0.001)
+    LEAK, START, U, NOVA_L2, NOVA_L3 = args.leak, args.start, args.error_weight, args.l2, args.l3
     global RESULT_WEIGHT, NOVA, HARD, UNLEVEL, MENTOR, ORDER
     ORDER = args.order_weight
     RESULT_WEIGHT = args.result_weight
@@ -1044,10 +1077,15 @@ def main():
     def held_out_loss():
         with torch.no_grad():
             step = 4096 if MENTOR else 65536  # attention needs far more memory a position
+            PARTS.clear()
             mean = lambda t: sum(loss_of(net, t[i : i + step], kings).item() * len(t[i : i + step])
                                  for i in range(0, len(t), step)) / len(t)
             if extra_test is None:
-                return mean(test)
+                whole = mean(test)
+                if PARTS:  # the two are different skills: compare networks by the first
+                    share = lambda i: sum(p[i] * p[2] for p in PARTS) / sum(p[2] for p in PARTS)
+                    print(f"  held-out, score alone {share(0):.6f}, expected error {share(1):.5f}", flush=True)
+                return whole
             # The best network is best on the mixture it is trained on.
             plain, odd = mean(test), mean(extra_test)
         print(f"  games {plain:.5f}, extra {odd:.5f}", flush=True)
@@ -1097,7 +1135,7 @@ def main():
 
     start_loss = held_out_loss()
     if NOVA:
-        print(f"share of L2 inputs in use: {net.busy:.3f}", flush=True)
+        print(f"share of L2 inputs in use: {net.busy:.3f}; hidden neurons awake: {net.awake[0]:.0%} and {net.awake[1]:.0%}", flush=True)
     print(f"start: held-out loss {start_loss:.5f}", flush=True)
     if first == 1 and args.init:
         best = start_loss  # a warm start must beat the network it started from
@@ -1170,7 +1208,7 @@ def main():
               + f", {speed:,.0f} positions a second"
               + (", best so far" if improved else f", no better for {stale}"), flush=True)
         if NOVA:
-            print(f"  share of L2 inputs in use: {net.busy:.3f}", flush=True)
+            print(f"  share of L2 inputs in use: {net.busy:.3f}; hidden neurons awake: {net.awake[0]:.0%} and {net.awake[1]:.0%}", flush=True)
         if getattr(net, "moves", ""):
             print(f"  move table: surprise {net.surprise:.4f}, first {net.first:.4f}, move known {net.known:.3f}", flush=True)
         if hf:
