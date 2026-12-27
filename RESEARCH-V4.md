@@ -213,6 +213,16 @@ Three dials instead of dozens of thresholds. P is measured, so a new network nee
 
 **First games, 40,000 positions a move, 200 each: both lost.** With C = 0.6 the rule scored −40.1 ± 29.7 against today's rules, and with C = 1.0 −45.4 ± 29.3 (the same openings, so the two are not independent). Average reductions were matched to today's. The first versions also shorten good captures and the second move, which today's rule leaves alone; three variants that keep those protected are queued. The other suspect is that P counts how often a cut is wrong, not how much it costs.
 
+**The other settings** (200 games each at 40,000 positions a move, the same openings, so not independent of each other). "Kept" leaves good captures and the second move alone, as today's rules do; "main line" also leaves the main line to today's rules.
+
+| C | Everything | Kept | Kept, and main line |
+|---:|---:|---:|---:|
+| 0.4 | −77.7 ± 31.8 | not played | **0.0 ± 31.7** |
+| 0.6 | −40.1 ± 29.7 | −52.5 ± 26.8 | −20.9 ± 29.6 |
+| 1.0 | −45.4 ± 29.3 | not played | not played |
+
+So three measured numbers play about as well as our tuned reduction formula, within a wide range, once the main line and good captures are protected. That is no gain. It says that ranking moves better by the chance they matter is not what our reductions lack.
+
 ### Half the width, the same error (27 December)
 
 | Network | Held-out error | Error inside the search (main / quiescence) | Games against plain |
@@ -221,12 +231,12 @@ Three dials instead of dozens of thresholds. P is measured, so a new network nee
 | three-warm, 1024 (hidden neurons awake) | 0.00244 | 1000 / 996 | −9.6 ± 25.5 |
 | two, 1024 (half asleep) | 0.00248 | 1181 / 1157 | −34.9 ± 24.6 |
 | two-flat, 1024 | 0.00242 | 1179 / 1147 | not played |
-| **two-512** | 0.00250 | 1139 / 1127 | not played |
+| **two-512** | 0.00250 | 1139 / 1127 | **−60.5 ± 25.4** |
 | pawns-flat (Tide and Wave) | 0.00239 | 1205 / 1182 | not played |
 
 - Halving the first layer cost almost nothing at 400 million positions, on either measure, and an evaluation takes 212 ns instead of 298 on an M2.
 - The slow pawn network has the lowest held-out error and the highest error inside the search. So far it has not earned its cost.
-- In the three networks with games, the order inside the search is the order in the games, and the held-out order is not. Three networks are few, and both ranges are wide, but it supports judging shapes this way.
+- With three networks played, the error inside the search put them in the order of the games. The fourth, two-512, broke that: a lower error inside the search than two, and a worse result. Neither error can replace games.
 
 ### The network for the paid run: 768 neurons, checked (27 December)
 
