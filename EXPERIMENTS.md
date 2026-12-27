@@ -106,7 +106,8 @@ Found on 28 December, before the halfway matches. The first layer is trained as 
 
 - **In games:** the same network saved whole against saved cut, +238 =194 −168 at 15,000 positions a move: **+40.7 ± 19.5**.
 - **The training was not harmed:** checkpoints were never cut, so every network with a checkpoint can be written again (`scripts/resave.py`).
-- **Earlier results it touches:** the compact networks in section 3 were tested cut, so their losses to the plain network are probably too large. They were not played again. The plain networks were cut too; in v3's network 0.1% of the first layer sits at the cap. What that costs v3 is not measured.
+- **Earlier results it touches:** the compact networks in section 3 were tested cut, so their losses to the plain network are probably too large. They were not played again. The plain networks were cut too.
+- **v3's network, 0.15% of its first layer cut, gained as well:** saved whole from its old checkpoint it won **+22.4 ± 10.1** against the file in use (+717 =695 −588, 2,000 games from 1,000 openings, 30,000 positions a move). Its error fell 7.6% on 50,000 held-out Leela positions, 1.5% on positions from inside searches. File: `nets/v3-whole.nnue` on branch `v3-whole`. Not yet played on a clock.
 - **Why it was missed:** the check of saved against trained weights ran only on very short trial trainings, whose weights had not grown that large yet. It now has to run on the trained network too.
 
 ## 4. Speed against Stockfish 19 on Intel
