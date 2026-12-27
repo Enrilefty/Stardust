@@ -1321,7 +1321,50 @@ impl Searcher {
         }
         let killers = self.killers[ply];
         let quiets = self.quiet_tables(board, ply);
-        let mut picker = Picker::new(&moves, |m| self.order(board, m, tt_move, &killers, &quiets));
+        // Before ordering, ask the table about the reply to each move. What is known there
+        // is worth more the deeper it was searched.
+        let look = k.look > 0.0
+            && depth as f32 >= k.look
+            && ply > 0
+            && !in_check
+            && excluded.is_none()
+            && (k.lookonly == 0.0 || tt_move.is_none());
+        if look {
+            for &m in moves.iter() {
+                self.prefetch(board.hash_after(m));
+            }
+            if k.lookcut > 0.0 && !pv_node && !is_mate(beta) && board.halfmove < 90 {
+                for &m in moves.iter() {
+                    let Some(e) = self.tt.get(board.hash_after(m)) else { continue };
+                    let s = -from_tt(e.score as i32, ply + 1);
+                    let proven = matches!(e.bound, Bound::Upper | Bound::Exact);
+                    if proven && e.depth as i32 >= depth - 1 && s >= beta && !is_mate(s) {
+                        return beta;
+                    }
+                }
+            }
+        }
+        let known = |m: Move| -> i32 {
+            if !look || !m.is_quiet() || m == tt_move {
+                return 0;
+            }
+            let Some(e) = self.tt.get(board.hash_after(m)) else { return 0 };
+            let gain = (-from_tt(e.score as i32, ply + 1) - eval.score).clamp(-300, 300);
+            // A bound says nothing in the direction it leaves open.
+            let says = match e.bound {
+                Bound::Exact => true,
+                Bound::Upper => gain > 0,
+                Bound::Lower => gain < 0,
+                Bound::None => false,
+            };
+            if !says {
+                return 0;
+            }
+            let trust = (e.depth as f32 + 1.0).max(0.0) / depth as f32;
+            (gain as f32 * k.lookw * trust.min(1.0)) as i32
+        };
+        let mut picker =
+            Picker::new(&moves, |m| self.order(board, m, tt_move, &killers, &quiets) + known(m));
         let original_alpha = alpha;
         let (mut best, mut best_move) = (-INF, Move::NONE);
         let (mut tried, mut n_tried) = ([Move::NONE; 64], 0);

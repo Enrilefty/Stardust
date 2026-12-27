@@ -87,6 +87,14 @@ knobs! {
     /// centipawn, and the change that counts as nothing (moving at all is worth something).
     gain = 0.0,
     gainzero = 0.0,
+    /// Reply look-ahead: from this depth (0: never), a quiet move is ordered also by what the
+    /// table knows of the position after it. Points for each centipawn better than the static
+    /// score; 1 to do so only without a remembered move; 1 to return at once when a stored
+    /// reply already proves the move reaches beta.
+    look = 0.0,
+    lookw = 30.0,
+    lookonly = 0.0,
+    lookcut = 0.0,
     /// The part of a ply lost in rounding a reduction is carried down the line (0: forgotten).
     carry = 0.0,
     /// A quiet remembered move that refutes the position from the table gets its history reward.
