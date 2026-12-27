@@ -99,7 +99,9 @@ loss = lambda n: float(np.mean([T.loss_of(n, r, K).item() for r in test.split(10
 with torch.no_grad(): stored = loss(net)
 print(f"      held-out loss as stored {stored:.6f}")
 if len(sys.argv) > 5:
-    fine = T.Nova(h, kings, l4, clash, blocks); fine.load_state_dict(torch.load(sys.argv[5], map_location="cpu")["net"])
+    state = torch.load(sys.argv[5], map_location="cpu")
+    layers = list(state["layers"]); levels = layers[layers.index("levels") + 1] if "levels" in layers else 0
+    fine = T.Nova(h, kings, l4, clash, blocks, levels); fine.load_state_dict(state["net"])
     with torch.no_grad(): exact = loss(fine)
     check(stored < exact * 1.02, f"rounding costs {stored / exact - 1:+.2%} of the loss ({exact:.6f} before)")
     m = fine.merged().detach()
