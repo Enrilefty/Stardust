@@ -56,6 +56,8 @@ pub const CLASH_MAGIC: &[u8; 8] = b"SDNNUE09";
 /// header, the first the number of blocks, and L2's weights in banks of 16 neurons.
 pub const DEEP_MAGIC: &[u8; 8] = b"SDNNUE10";
 /// Most blocks a head may have.
+/// Neighbouring products that pooled networks add up.
+const POOL: usize = 4;
 /// First 8 bytes of a network whose first layer counts in bytes (RESEARCH-V4.md).
 pub const COUNT_MAGIC: &[u8; 8] = b"SDNNUE11";
 /// Neurons a side in such a network, and in its first hidden layer, at most.
@@ -148,6 +150,10 @@ pub struct Network {
     /// Equal slices of the first layer. With more than one, each bank of 16 neurons of the first
     /// hidden layer reads the products of its own slice only.
     pub panels: usize,
+    /// Products added up into one input of the first hidden layer: 1, or `POOL` in counting
+    /// networks. `steps` then holds shifts: a value is the count shifted left, in 127ths, so the
+    /// first layer multiplies nothing but its products.
+    pub pool: usize,
 }
 
 /// A number the first layer keeps its running sums in.
@@ -541,7 +547,7 @@ impl Network {
             };
             out.extend([NOVA_BUCKETS as u8, head.l2 as u8, L3 as u8, l4]);
             if deep {
-                out.extend([head.blocks.len() as u8, self.panels as u8, 0, 0]);
+                out.extend([head.blocks.len() as u8, self.panels as u8, self.pool as u8, 0]);
             }
             for part in [&self.feature_weights[..], &self.feature_biases] {
                 // Counts lie in memory as in the file, two to an i16.
@@ -630,6 +636,7 @@ impl Network {
             clash: Clash::None,
             steps: Vec::new(),
             panels: 1,
+            pool: 1,
         })
     }
 
@@ -715,7 +722,11 @@ impl Network {
             return Err("unsupported panels".into());
         }
         // Products that each neuron of the first hidden layer reads.
-        let products = clash.products(hidden / panels);
+        let pool = if deep { data[50].max(1) as usize } else { 1 };
+        if pool != 1 && !(counts && pool == POOL && (hidden / panels).is_multiple_of(256)) {
+            return Err("unsupported pooling".into());
+        }
+        let products = clash.products(hidden / panels) / pool;
         let divisor = if clash != Clash::None || counts { 64 } else { 16 };
         if !(hidden / panels).is_multiple_of(divisor) || products > PANEL_MAX {
             return Err("unsupported hidden size".into());
@@ -741,6 +752,9 @@ impl Network {
             data[start..start + first].split_at(rows * hidden * if counts { 1 } else { 2 });
         let (feature_weights, feature_biases, steps) = if counts {
             let (biases, steps) = rest.split_at(hidden);
+            if pool > 1 && steps.iter().any(|&shift| shift > 7) {
+                return Err("unsupported steps".into());
+            }
             (packed(weights), packed(biases), steps.to_vec())
         } else {
             let i16s = |v: &[u8]| -> Vec<i16> {
@@ -788,6 +802,7 @@ impl Network {
             clash,
             steps,
             panels,
+            pool,
         })
     }
 
@@ -1110,7 +1125,8 @@ impl Network {
         let half = h / 2;
         // Where the products within a side end and those across begin, in a half.
         let own = if self.clash == Clash::Half { half / 2 } else { half };
-        let p = self.clash.products(h);
+        let pool = self.pool;
+        let p = self.clash.products(h) / pool;
         // L2's dual activation: clipped, and clipped squared.
         let l2 = head.l2;
         let (banks, size) = (l2 / L2 / self.panels, p * L2);
@@ -1121,7 +1137,7 @@ impl Network {
             // The low (0) or high (1) half of a side's slice from its value `at` on, times that of
             // another (or the same) side.
             let multiply = |a: Color, b: Color, at: usize, out: &mut [u8]| {
-                let (lo, hi, n) = (panel * h + at, panel * h + half + at, out.len());
+                let (lo, hi, n) = (panel * h + at, panel * h + half + at, pool * out.len());
                 if self.steps.is_empty() {
                     let side = |v: Color, at: usize| &acc.0[v.idx() * self.hidden + at..][..n];
                     return pair_products(side(a, lo), side(b, hi), out);
@@ -1130,14 +1146,18 @@ impl Network {
                 let side = |v: Color, at: usize| {
                     (&sums[v.idx() * self.hidden + at..][..n], &self.steps[at..][..n])
                 };
+                if pool == POOL {
+                    return pooled_products(side(a, lo), side(b, hi), out);
+                }
                 count_products(side(a, lo), side(b, hi), out)
             };
+            let (half, own) = (half / pool, own / pool);
             for (i, view) in [board.stm, !board.stm].into_iter().enumerate() {
                 if self.clash != Clash::None {
                     let first = if self.clash == Clash::Half { own } else { 0 };
                     multiply(view, view, 0, &mut prods[i * own..][..own]);
                     let out = &mut prods[2 * own + i * (half - first)..][..half - first];
-                    multiply(view, !view, first, out);
+                    multiply(view, !view, pool * first, out);
                     continue;
                 }
                 let out = &mut prods[i * half..][..half];
@@ -1540,6 +1560,52 @@ fn count_products((lo, a): (&[i8], &[u8]), (hi, b): (&[i8], &[u8]), out: &mut [u
     }
 }
 
+/// Sums of four neighbouring products, as a value of 0 to 127 that saturates. The factors are counts
+/// shifted left, 0 to 127, so four products fit the processor's dot product.
+#[inline]
+fn pooled_products((lo, a): (&[i8], &[u8]), (hi, b): (&[i8], &[u8]), out: &mut [u8]) {
+    let n = POOL * out.len();
+    assert!([lo.len(), hi.len(), a.len(), b.len()] == [n; 4] && n.is_multiple_of(64));
+    #[cfg(target_arch = "aarch64")]
+    if std::arch::is_aarch64_feature_detected!("dotprod") {
+        use std::arch::aarch64::*;
+        // SAFETY: the instruction was just found; every access stays inside the checked lengths.
+        unsafe {
+            let (zero, top) = (vdupq_n_s8(0), vdupq_n_u8(127));
+            // The shift saturates at 127, the clamp from above.
+            let f = |x: *const i8, shift: *const u8| {
+                let x = vqshlq_s8(vld1q_s8(x), vld1q_s8(shift.cast()));
+                vreinterpretq_u8_s8(vmaxq_s8(x, zero))
+            };
+            for j in (0..n).step_by(64) {
+                let four = |j: usize| {
+                    let x = f(lo.as_ptr().add(j), a.as_ptr().add(j));
+                    let y = f(hi.as_ptr().add(j), b.as_ptr().add(j));
+                    let mut sum = vdupq_n_u32(0);
+                    std::arch::asm!(".arch_extension dotprod", "udot {0:v}.4s, {1:v}.16b, {2:v}.16b",
+                        inout(vreg) sum, in(vreg) x, in(vreg) y, options(pure, nomem, nostack));
+                    vreinterpretq_u16_u32(sum)
+                };
+                // Four products are at most 64,516: the low halves of the sums hold them.
+                let low = vqshrn_n_u16::<7>(vuzp1q_u16(four(j), four(j + 16)));
+                let all = vqshrn_high_n_u16::<7>(low, vuzp1q_u16(four(j + 32), four(j + 48)));
+                vst1q_u8(out.as_mut_ptr().add(j / POOL), vminq_u8(all, top));
+            }
+        }
+        return;
+    }
+    for (i, p) in out.iter_mut().enumerate() {
+        *p = pooled(POOL * i, (lo, a), (hi, b));
+    }
+}
+
+/// One input of `pooled_products`, by the formula.
+fn pooled(at: usize, (lo, a): (&[i8], &[u8]), (hi, b): (&[i8], &[u8])) -> u8 {
+    let f = |x: i8, shift: u8| ((x.max(0) as u32) << shift).min(127);
+    let sum: u32 = (at..at + POOL).map(|k| f(lo[k], a[k]) * f(hi[k], b[k])).sum();
+    (sum >> 7).min(127) as u8
+}
+
 /// Nova's pairwise products: clamp both to 0..=QA, multiply, shift down to 0..=127.
 #[inline]
 fn pair_products(lo: &[i16], hi: &[i16], out: &mut [u8]) {
@@ -1588,6 +1654,7 @@ pub(crate) mod tests {
             head: None,
             steps: Vec::new(),
             panels: 1,
+            pool: 1,
             tide: None,
             clash: Clash::None,
         };
@@ -1695,6 +1762,7 @@ pub(crate) mod tests {
             clash,
             steps: Vec::new(),
             panels: 1,
+            pool: 1,
         }
     }
 
@@ -1709,18 +1777,19 @@ pub(crate) mod tests {
     }
 
     /// A network whose first layer counts in bytes, with weights of -3 to 3, in `panels` slices.
-    fn random_count(h: usize, panels: usize, l2: usize, clash: Clash) -> Network {
+    fn random_count(h: usize, panels: usize, l2: usize, clash: Clash, pool: usize) -> Network {
         let mut rng = Rng(23);
         let mut counts = |n: usize, m: usize| -> Vec<u8> {
             (0..n).map(|_| (rng.below(2 * m + 1) as i32 - m as i32) as i8 as u8).collect()
         };
         let (weights, biases) = (counts(FEATURES * h, 3), counts(h, 31));
-        let steps = (0..h).map(|_| 1 + rng.below(255) as u8).collect();
+        let steps = (0..h).map(|_| if pool > 1 { rng.below(8) } else { 1 + rng.below(255) } as u8);
+        let steps = steps.collect();
         let mut f = |n: usize| -> Vec<f32> {
             (0..n).map(|_| rng.below(2000) as f32 / 1000.0 - 1.0).collect()
         };
         let nb = NOVA_BUCKETS;
-        let w2: Vec<f32> = f(nb * clash.products(h / panels) * l2);
+        let w2: Vec<f32> = f(nb * clash.products(h / panels) / pool * l2);
         let w2 = w2.iter().map(|x| (x * 9.0) as i8).collect();
         let first = [f(nb * l2), f(nb * L3 * 2 * l2), f(nb * L3)];
         let last = [f(nb * 2 * (L3 + 2 * l2)), f(nb * 2)];
@@ -1738,18 +1807,39 @@ pub(crate) mod tests {
             clash,
             steps,
             panels,
+            pool,
             ..random_net()
         }
     }
 
     #[test]
     fn counting_files_round_trip_and_evaluate() {
-        for (h, panels, l2) in [(64, 1, 16), (256, 1, 32), (256, 4, 64), (320, 5, 80)] {
+        let shapes = [(64, 1, 16, 1), (256, 1, 32, 1), (256, 4, 64, 1), (320, 5, 80, 1)];
+        for (h, panels, l2, pool) in shapes.into_iter().chain([(256, 1, 32, 4), (512, 2, 32, 4)]) {
             for clash in [Clash::None, Clash::All, Clash::Half] {
-                let mut net = random_count(h, panels, l2, clash);
+                let mut net = random_count(h, panels, l2, clash, pool);
                 net.output_weights = Aligned::default();
                 (net.output_biases, net.output_bytes) = (Vec::new(), Vec::new());
                 check_nova_file(net);
+            }
+        }
+    }
+
+    /// The fast sums of four products against the formula, with the extremes.
+    #[test]
+    fn pooled_products_match_the_formula() {
+        let mut rng = Rng(31);
+        let mut bytes = |odd: [u8; 2]| -> Vec<u8> {
+            (0..256).map(|_| [odd[0], odd[1], rng.below(256) as u8][rng.below(3)]).collect()
+        };
+        for _ in 0..50 {
+            let [lo, hi] = [(); 2].map(|()| bytes([127, 128]).iter().map(|&x| x as i8).collect());
+            let (lo, hi): (Vec<i8>, Vec<i8>) = (lo, hi);
+            let [a, b] = [(); 2].map(|()| bytes([0, 7]).iter().map(|x| x % 8).collect::<Vec<u8>>());
+            let mut out = [0u8; 64];
+            pooled_products((&lo, &a), (&hi, &b), &mut out);
+            for (i, p) in out.into_iter().enumerate() {
+                assert_eq!(p, pooled(POOL * i, (&lo, &a), (&hi, &b)));
             }
         }
     }
@@ -1759,7 +1849,7 @@ pub(crate) mod tests {
     #[test]
     fn counting_changes_nothing() {
         for clash in [Clash::None, Clash::All, Clash::Half] {
-            let net = random_count(256, 1, 32, clash);
+            let net = random_count(256, 1, 32, clash, 1);
             let wide = |v: &[i16]| -> Vec<i16> {
                 let steps = net.steps.iter().cycle();
                 i8::of(v).iter().zip(steps).map(|(&w, &step)| w as i16 * step as i16).collect()

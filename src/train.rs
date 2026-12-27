@@ -334,6 +334,7 @@ impl FloatNet {
             clash: Default::default(),
             steps: Vec::new(),
             panels: 1,
+            pool: 1,
         }
     }
 }

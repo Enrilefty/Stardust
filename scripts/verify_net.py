@@ -18,13 +18,14 @@ def check(ok, text):
 
 raw = open(path, "rb").read()
 h, kings, last = struct.unpack("<I", raw[8:12])[0], list(raw[12:44]), raw[47]
-deep = raw[:8] == b"SDNNUE10"
+counts = raw[:8] == b"SDNNUE11"
+deep = counts or raw[:8] == b"SDNNUE10"
 clash, l4 = (last, 0) if deep or raw[:8] == b"SDNNUE09" else (0, last)
-blocks = raw[48] if deep else 0
+blocks, panels, pool = (raw[48], max(raw[49], 1), max(raw[50], 1)) if deep else (0, 1, 1)
 T.NOVA, T.NOVA_L2, T.NOVA_L3 = True, raw[45], raw[46]
 torch.set_num_threads(1)
-net = T.Nova(h, kings, l4, clash, blocks); T.load_nova(net, path)
-print(f"{h} neurons a side, {max(kings) + 1} king buckets, L2 {T.NOVA_L2}, L3 {T.NOVA_L3}, L4 {l4}, {blocks} blocks, products across the sides: {("none", "added", "half")[clash]}, {len(raw) / 1e6:.2f} MB")
+net = T.Nova(h, kings, l4, clash, blocks, 3 if counts else 0, panels, pool); T.load_nova(net, path)
+print(f"{h} neurons a side, {max(kings) + 1} king buckets, L2 {T.NOVA_L2}, L3 {T.NOVA_L3}, L4 {l4}, {blocks} blocks, products across the sides: {("none", "added", "half")[clash]}, {panels} panels, {pool} products to an input, {len(raw) / 1e6:.2f} MB")
 K = torch.tensor(kings)
 
 # 1. The same number from both programs, on every sample position (records as the engine writes them).
@@ -62,6 +63,9 @@ check(d[:, 0].mean() < 1.5 and np.quantile(d[:, 0], .99) < 8, f"engine against t
 
 # 2. Every sum fits its integer: the first layer on real positions and in the worst case, L2 in the worst case.
 w = net.merged().detach(); fb = net.fb.detach()
+if counts:
+    unit = net.stored_step()[1]
+    w, fb = (w / unit).round() / 255, (fb / unit).round() / 255  # counts, whose sums must stay within a byte
 test = torch.from_numpy(np.fromfile(data, dtype=np.uint8).reshape(-1, 32)[:50_000].copy())
 top = 0
 with torch.no_grad():
@@ -71,7 +75,9 @@ with torch.no_grad():
         for i in (ob, pb): top = max(top, float((torch.nn.functional.embedding_bag(i, full, mode="sum") + fb).abs().max()) * 255)
 each = torch.stack([b.abs().topk(32, 0)[0].sum(0) for b in w.split(768)]).max(0)[0]
 worst = float((each + fb.abs()).max()) * 255
-check(top < 32767, f"first layer: largest sum seen {top:.0f}, any 32 pieces at most {worst:.0f}, limit 32767")
+limit = 127 if counts else 32767
+check(top <= limit + .01 and (worst <= limit + .01 or not counts), f"first layer: largest sum seen {top:.0f}, any 32 pieces at most {worst:.0f}, limit {limit}")
+if counts: w, fb = net.merged().detach(), net.bias().detach()
 check(net.products * 127 * 127 < 2**31 and 2 * 127 * 127 < 2**15, f"L2: at most {net.products * 127 * 127:,} of 2,147,483,647, pairs {2*127*127} of 32,767")
 
 # 3. Weights against their caps, and the neurons.
@@ -101,7 +107,7 @@ print(f"      held-out loss as stored {stored:.6f}")
 if len(sys.argv) > 5:
     state = torch.load(sys.argv[5], map_location="cpu")
     layers = list(state["layers"]); levels = layers[layers.index("levels") + 1] if "levels" in layers else 0
-    fine = T.Nova(h, kings, l4, clash, blocks, levels); fine.load_state_dict(state["net"])
+    fine = T.Nova(h, kings, l4, clash, blocks, levels, panels, pool); fine.load_state_dict(state["net"])
     with torch.no_grad(): exact = loss(fine)
     check(stored < exact * 1.02, f"rounding costs {stored / exact - 1:+.2%} of the loss ({exact:.6f} before)")
     m = fine.merged().detach()
