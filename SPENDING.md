@@ -47,11 +47,11 @@ What it decides: whether 10,240 or 4,096 neurons earn a longer training. They mu
 
 Tested before paying: all three trainings and the engine check, tiny, on the author's computer; the data and spending-limit parts of the script in free rehearsals with an earlier, smaller network. The whole script with this network was not rehearsed on a graphics card. The author chose to start directly. The narrowing layers were tested with 2,048 neurons, not 10,240. On the author's computer the 10,240-neuron network ran at about 0.6 times Stockfish's speed, measured while the computer was busy.
 
-**Budget raised to $10 the same evening.** The comparison above needs far less than planned: the 10,240-neuron network trains at about 200,000 positions a second, so all three should cost $1 to $1.50. The author meant $5 for the 10,240-neuron network alone, so the rest is used like this:
+**Budget raised to $10 the same evening: $3 for each of the three networks, and $1 for setup and disks.** The comparison above needs far less than planned: the 10,240-neuron network trains at about 200,000 positions a second, so all three should cost $1 to $1.50 together.
 
 1. The comparison finishes as planned, on its own machine with its own limit of $4.50.
-2. Then the 10,240-neuron network gets a long training of its own for about $5, on more months of data, on a second machine with its own limit.
-3. What is left of the $10 goes to a longer training of one of the smaller networks, if the comparison and games show that it deserves it.
+2. Then each network gets a long training of its own with what is left of its $3, on more months of data, with a limit on every machine. Equal money, not equal positions: a smaller network sees more positions for the same price.
+3. Games between the three long-trained networks decide, not the error alone.
 
 ## Plan for the first paid run
 
