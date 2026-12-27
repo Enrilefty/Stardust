@@ -996,7 +996,6 @@ $('backToGame').onclick = () => show(line.own.base);
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; draw(); });
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
 $('newAfter').onclick = () => { $('result').close(); $('setup').showModal(); };
-$('navAbout').onclick = () => $('about').showModal();
 $('graph').onclick = e => {
   const b = $('graph').getBoundingClientRect();
   tab = 'moves';

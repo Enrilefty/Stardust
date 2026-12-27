@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>About Stardust Chess: a Neural Network Chess Engine Written in Rust</title>
-  <meta name="description" content="Stardust is a free chess engine written from scratch in Rust, rated about 3300. Learn how its two neural networks work, how strong it is against Stockfish, and how to play it online or in a chess GUI.">
+  <title>About Stardust Chess: How It Works, How Strong It Is, How to Use It</title>
+  <meta name="description" content="Stardust is a free chess engine written from scratch in Rust. How to play and review games on the site, how the engine thinks, how strong it is, and how to install it.">
   <link rel="canonical" href="https://www.stardustchess.online/about">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <meta name="theme-color" content="#1c1c1a">
   <meta name="color-scheme" content="dark">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Stardust Chess">
-  <meta property="og:title" content="About Stardust Chess: a Neural Network Chess Engine Written in Rust">
-  <meta property="og:description" content="A free chess engine written from scratch in Rust, rated about 3300. How it works, how strong it is, and how to play it.">
+  <meta property="og:title" content="About Stardust Chess: How It Works, How Strong It Is, How to Use It">
+  <meta property="og:description" content="A free chess engine written from scratch in Rust. How it works, how strong it is, and how to use it.">
   <meta property="og:url" content="https://www.stardustchess.online/about">
   <meta property="og:image" content="https://www.stardustchess.online/og.jpg">
   <meta name="twitter:card" content="summary_large_image">
@@ -20,79 +20,190 @@
   <link rel="icon" type="image/png" href="/favicon.png">
   <link rel="apple-touch-icon" href="/avatar.png">
   <link rel="stylesheet" href="/style.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[
-    {"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Play","item":"https://www.stardustchess.online/"},{"@type":"ListItem","position":2,"name":"About","item":"https://www.stardustchess.online/about"}]},
-    {"@type":"FAQPage","mainEntity":[
-      {"@type":"Question","name":"Is Stardust free to play?","acceptedAnswer":{"@type":"Answer","text":"Yes. You can play Stardust free in your browser at stardustchess.online with no sign-up, and the engine's code is open source under the MIT license."}},
-      {"@type":"Question","name":"How strong is Stardust?","acceptedAnswer":{"@type":"Answer","text":"About 3300 Elo. In 60 games at 60 seconds plus 0.6 seconds a move, one thread each, Stardust scored 32 wins, 18 draws and 10 losses against Stockfish set to UCI_Elo 3190, a difference of about +134 Elo."}},
-      {"@type":"Question","name":"Can I use Stardust in a chess GUI?","acceptedAnswer":{"@type":"Answer","text":"Yes. Stardust speaks UCI, so you can download a build from its GitHub releases and add it as an engine in any UCI chess GUI."}},
-      {"@type":"Question","name":"What is Stardust written in?","acceptedAnswer":{"@type":"Answer","text":"Rust, from scratch. In the browser it runs as WebAssembly on your own device."}}
-    ]}
-  ]}</script>
+  <link rel="stylesheet" href="/about/about.css">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Play", "item": "https://www.stardustchess.online/"}, {"@type": "ListItem", "position": 2, "name": "About", "item": "https://www.stardustchess.online/about"}]}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Is Stardust free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. There's no sign-up and nothing to pay, and the code is open source under the MIT license."}}, {"@type": "Question", "name": "Where does the engine run?", "acceptedAnswer": {"@type": "Answer", "text": "In your own browser. The page downloads the engine once, about 9 MB, and then thinks on your device. Your moves aren't sent to a server."}}, {"@type": "Question", "name": "How strong is it?", "acceptedAnswer": {"@type": "Answer", "text": "Version 1.0.0 scored +134 ± 59 Elo against Stockfish set to 3190, over 60 games at 60 seconds plus 0.6 seconds a move. Version 2.0.0 is stronger still; a rough estimate is 3400. In a browser it has less time and speed, so it plays below that."}}, {"@type": "Question", "name": "Is it stronger than Stockfish?", "acceptedAnswer": {"@type": "Answer", "text": "Not at full strength. In 10 long games against it, version 1.0.0 drew 3 and lost 7. Closing that gap is the goal."}}, {"@type": "Question", "name": "Can I use it in my chess program?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Stardust speaks UCI, so any UCI chess program can run it."}}, {"@type": "Question", "name": "Can I use it to help me in online games?", "acceptedAnswer": {"@type": "Answer", "text": "Please don't. Chess sites ban engine help in games against people. Use it to review the game afterwards."}}]}]}</script>
+  <!-- Visitor counts: GoatCounter, no cookies. -->
   <script data-goatcounter="https://farilyaz.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
-  <style>
-    html, body { height: auto; overflow: auto; user-select: text; -webkit-user-select: text; }
-    .doc { max-width: 680px; margin: 0 auto; padding: 32px 24px 80px; font-size: 15px; line-height: 1.7; color: var(--soft); }
-    .doc nav { display: flex; justify-content: space-between; margin-bottom: 48px; } .doc nav a { color: var(--text); text-decoration: none; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; font-size: 12px; }
-    .doc nav a:hover { text-decoration: underline; }
-    .doc img { width: 72px; display: block; margin-bottom: 24px; }
-    .doc h1 { color: var(--text); font-size: 28px; line-height: 1.25; margin: 0 0 16px; letter-spacing: -.01em; }
-    .doc h2 { color: var(--text); font-size: 13px; letter-spacing: .16em; text-transform: uppercase; margin: 40px 0 12px; padding-bottom: 8px; border-bottom: 2px solid var(--line); }
-    .doc h3 { color: var(--text); font-size: 15px; margin: 20px 0 4px; }
-    .doc p, .doc ul { margin: 0 0 12px; } .doc li { margin-bottom: 6px; } .doc strong { color: var(--text); }
-    .doc a { color: var(--text); }
-    .doc table { margin: 8px 0 12px; font-size: 13px; text-align: left; } .doc th, .doc td { padding: 6px 8px; border-bottom: 1px solid var(--line); width: auto; }
-    .doc nav { width: 100%; margin-left: 0; }
-    .doc a.primary { color: var(--ink); } .doc .primary { display: inline-flex; align-items: center; justify-content: center; padding: 0 24px; text-decoration: none; margin: 8px 0 0; }
-  </style>
 </head>
 <body>
-  <article class="doc">
-    <nav><a href="/">← Play Stardust</a><a href="https://github.com/farilyaz/Stardust" rel="noopener">GitHub</a></nav>
-    <img src="/logo.png" alt="Stardust's logo, a spiral galaxy" width="72" height="72">
-    <h1>Stardust: a neural network chess engine written from scratch in Rust</h1>
-    <p><strong>Stardust</strong> is a free, open-source chess engine rated about <strong>3300 Elo</strong>. You can <a href="/">play chess against Stardust online</a> right in your browser, with no sign-up, then get a full game review with accuracy scores and move grades.</p>
-    <p>The goal is to be stronger than Stockfish, Leela and every other engine. It isn't there yet, but it already beats Stockfish at a 3190 Elo setting.</p>
-    <a class="primary" href="/">Play chess now</a>
+  <header><div class="inner">
+    <a class="back" href="/">← Play Stardust</a>
+    <nav>
+      <a href="/about" aria-current="page">About</a>
+      <a href="https://github.com/farilyaz/Stardust" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.580 0 0 3.580 0 8c0 3.540 2.290 6.530 5.470 7.590.4.070.55-.17.55-.38 0-.19-.01-.82-.01-1.490-2.010.37-2.530-.49-2.690-.94-.09-.23-.48-.94-.82-1.130-.28-.15-.68-.52-.01-.53.63-.01 1.080.58 1.230.82.72 1.210 1.870.87 2.330.66.070-.52.28-.87.51-1.070-1.780-.2-3.640-.89-3.640-3.950 0-.87.31-1.590.82-2.150-.08-.2-.36-1.020.08-2.120 0 0 .67-.21 2.200.82.64-.18 1.320-.27 2-.27s1.360.09 2 .27c1.530-1.040 2.200-.82 2.200-.82.44 1.100.16 1.920.08 2.120.51.56.82 1.270.82 2.150 0 3.070-1.870 3.750-3.650 3.950.29.25.54.73.54 1.480 0 1.070-.01 1.930-.01 2.200 0 .21.15.46.55.38A8.010 8.010 0 0 0 16 8c0-4.420-3.580-8-8-8z"/></svg><span>GitHub</span><span class="stars" id="stars" hidden><svg viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path d="M7 1h2v3h1v2h5v2h-2v1h-1v2h1v4h-2v-1H9v-1H7v1H5v1H3v-4h1V9H3V8H1V6h5V4h1z"/></svg><b></b></span></a>
+    </nav>
+  </div></header>
+  <div class="layout">
+    <div class="toc" role="navigation" aria-label="On this page">
+      <strong>Start here</strong>
+      <a href="#about">About Stardust</a>
+      <strong>On this site</strong>
+      <a href="#play">Playing a game</a>
+      <a href="#review">Game review</a>
+      <a href="#settings">Boards and settings</a>
+      <strong>The engine</strong>
+      <a href="#how">How it thinks</a>
+      <a href="#strength">How strong it is</a>
+      <a href="#versions">Versions</a>
+      <strong>Use it yourself</strong>
+      <a href="#install">Install</a>
+      <a href="#programs">Chess programs</a>
+      <a href="#options">Options</a>
+      <a href="#local">Run this site</a>
+      <strong>More</strong>
+      <a href="#questions">Questions</a>
+      <a href="#read">Further reading</a>
+    </div>
+    <article>
+      <section id="about">
+        <div class="intro">
+          <div>
+            <h1>A chess engine you can play, read and take home</h1>
+            <p>Stardust is a free chess engine, written from scratch in Rust. Play it in your browser, see where your game turned, or run it in your own chess program.</p>
+          </div>
+          <img data-dither="150" src="/mascot.png" alt="Stardust's mascot reading a book beside a small chessboard" width="464" height="409">
+        </div>
+        <div class="actions"><a class="primary" href="/">Play Stardust</a><a class="second" href="#install">Install it</a></div>
+      </section>
 
-    <h2>What you can do on the site</h2>
-    <ul>
-      <li><strong>Play chess online for free</strong> against a top-strength AI, as white or black, with or without a clock.</li>
-      <li><strong>Get a game review</strong> after every game: accuracy for both sides, an estimated rating, and every move graded from best to blunder, with the better move shown.</li>
-      <li><strong>Ask for a hint</strong> when you're stuck, take back moves, and explore your own lines on the board.</li>
-      <li><strong>See the evaluation</strong> live on the eval bar and the graph of the whole game.</li>
-    </ul>
-    <p>The engine runs on your own device as WebAssembly, so moves come back fast and nothing has to be installed.</p>
+      <section id="play">
+        <h2>Playing a game</h2>
+        <p>Open the <a href="/">board</a> and move. Drag a piece, or click it and then click where it should go. Press <strong>New</strong> to choose your colour and a clock, from one minute a side to no clock at all.</p>
+        <ul>
+          <li><strong>Hint</strong> shows the move Stardust would play.</li>
+          <li><strong>Undo</strong> takes back your last move and the reply.</li>
+          <li><strong>Premove</strong> by moving while Stardust is thinking. Your move is played as soon as it's your turn. Right-click to cancel.</li>
+          <li><strong>Plan</strong> by right-clicking a square, or right-dragging to draw an arrow. Hold <kbd>Shift</kbd> or <kbd>Alt</kbd> for other colours.</li>
+          <li><strong>Look back</strong> with the arrow keys or the buttons under the move list.</li>
+        </ul>
+        <p>The bar beside the board shows who is ahead. The number is in pawns: +1.0 means White is about one pawn better, and M3 means checkmate in three.</p>
+      </section>
 
-    <h2>How Stardust works</h2>
-    <p>Stardust is two neural networks working together inside an alpha-beta search.</p>
-    <h3>The evaluator</h3>
-    <p>An NNUE network with 1024 neurons per side scores each position, and also estimates how far its own score might be off.</p>
-    <h3>The search-worthiness network</h3>
-    <p>Most engines decide what to prune with hand-written rules. Stardust instead learns which positions still deserve a deeper look, such as one with a hidden sacrifice, so the search doesn't throw them away too early.</p>
-    <p>Every training position is scored by Stardust itself, from its own games and from human games on Lichess. No other engine's evaluations are used.</p>
+      <section id="review">
+        <h2>Game review</h2>
+        <p>When a game ends, press <strong>Game review</strong>. Stardust goes through every move and shows your accuracy, an estimated rating for that game, and a graph of how it went. Then step through the moves and see the better one wherever you slipped.</p>
+        <p>You can also try your own ideas. Move a piece at any point in a finished game, and the new line is kept beside the original.</p>
+        <h3>What the grades mean</h3>
+        <p>Most grades come from how much a move cost you in winning chances.</p>
+        <div class="scroll"><table><tbody><tr><th scope="row" data-grade="brilliant">Brilliant</th><td>A sacrifice that works</td></tr><tr><th scope="row" data-grade="great">Great</th><td>The one good move, found right after a slip by the opponent</td></tr><tr><th scope="row" data-grade="best">Best</th><td>Stardust's own choice, or checkmate</td></tr><tr><th scope="row" data-grade="excellent">Excellent</th><td>Costs 2% or less</td></tr><tr><th scope="row" data-grade="good">Good</th><td>Costs up to 5%</td></tr><tr><th scope="row" data-grade="book">Book</th><td>A known opening move</td></tr><tr><th scope="row" data-grade="inaccuracy">Inaccuracy</th><td>Costs up to 10%</td></tr><tr><th scope="row" data-grade="mistake">Mistake</th><td>Costs up to 20%</td></tr><tr><th scope="row" data-grade="miss">Miss</th><td>Your opponent slipped and you didn't use it</td></tr><tr><th scope="row" data-grade="blunder">Blunder</th><td>Costs more than 20%</td></tr></tbody></table></div>
+        <p>The estimated rating comes from one game only, so take it lightly.</p>
+      </section>
 
-    <h2>How strong is Stardust?</h2>
-    <table>
-      <tr><th>Opponent</th><th>Time control</th><th>Games</th><th>W / D / L</th><th>Elo difference</th></tr>
-      <tr><td>Stockfish, UCI_Elo 3190</td><td>60 s + 0.6 s</td><td>60</td><td>32 / 18 / 10</td><td>+134 ± 59</td></tr>
-    </table>
-    <p>One thread each, December 2026. Stockfish's UCI_Elo setting is a rough yardstick, not a rating list; official ratings will come from CCRL and CEGT.</p>
+      <section id="settings">
+        <h2>Boards and settings</h2>
+        <p><strong>Settings</strong> has seven board styles and switches for the eval bar and sound. <strong>Copy PGN</strong> copies your game so you can paste it into another chess site or program. Your game and settings are saved in your browser, so you can close the page and come back.</p>
+      </section>
 
-    <h2>Use Stardust in your own chess GUI</h2>
-    <p>Stardust speaks the UCI protocol. Download a build from the <a href="https://github.com/farilyaz/Stardust/releases" rel="noopener">GitHub releases</a> and add it as an engine in Arena, Cute Chess, BanksiaGUI or any other UCI chess GUI. Options are Hash, Threads and SyzygyPath for endgame tablebases.</p>
+      <section id="how">
+        <h2>How it thinks</h2>
+        <p>Stardust does what a careful player does: look ahead, skip the hopeless lines, and judge what's left.</p>
+        <h3>It looks ahead</h3>
+        <p>It tries each move, each reply, each answer to that, and so on. It starts shallow and goes one step deeper each time, so it always has a good move ready when time runs out.</p>
+        <h3>It skips what can't matter</h3>
+        <p>There are far too many lines to check them all. If a move already looks worse than one it has found, Stardust searches it less or drops it. These rules are written by hand and tuned by letting the engine play itself.</p>
+        <h3>It judges the position</h3>
+        <p>At the end of each line, a neural network scores the position. It has 1,024 neurons for each side, and it updates only what a move changed, which makes it very fast. It also estimates how wrong its own score might be.</p>
+        <h3>Where it learned</h3>
+        <p>The first network learned from Stardust's own games and from human games on Lichess, all scored by Stardust. Since version 2.0.0 it also learns from the <a href="https://lczero.org/blog/2021/06/the-importance-of-open-data/" rel="noopener">public training data of Leela Chess Zero</a>, with Leela's scores. Stockfish's scores are never used.</p>
+      </section>
 
-    <h2>Questions</h2>
-    <h3>Is Stardust free to play?</h3>
-    <p>Yes. Playing is free with no sign-up, and the code is open source under the MIT license.</p>
-    <h3>How strong is Stardust?</h3>
-    <p>About 3300 Elo. Against Stockfish set to UCI_Elo 3190 it scored 32 wins, 18 draws and 10 losses in 60 games.</p>
-    <h3>Can I use Stardust in a chess GUI?</h3>
-    <p>Yes, it's a UCI engine. Grab a build from GitHub releases and add it to your GUI.</p>
-    <h3>What is Stardust written in?</h3>
-    <p>Rust, from scratch. In the browser it runs as WebAssembly on your own device.</p>
+      <section id="strength">
+        <h2>How strong it is</h2>
+        <p>Version 1.0.0 played 60 long games against Stockfish set to 3190 Elo. Each square is one game.</p>
+        <div class="games" role="img" aria-label="32 wins, 18 draws and 10 losses"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="l"></i><i class="l"></i><i class="l"></i><i class="l"></i><i class="l"></i><i class="l"></i><i class="l"></i><i class="l"></i><i class="l"></i><i class="l"></i></div>
+        <p class="key"><span>32 wins</span><span class="d">18 draws</span><span class="l">10 losses</span></p>
+        <p>That is <strong>134 Elo ahead, give or take 59</strong>, with 60 seconds plus 0.6 seconds a move and one thread each.</p>
+        <p class="note"><strong>What this doesn't say.</strong> Stockfish's Elo setting is a rough yardstick, not a rating list. It is also much stronger in fast games: at 0.2 seconds a move, Stardust lost to it. Stockfish at full strength is still well ahead.</p>
+      </section>
 
-    <p style="margin-top: 40px"><a href="/">Play chess against Stardust →</a></p>
-  </article>
+      <section id="versions">
+        <h2>Versions</h2>
+        <div class="scroll"><table><thead><tr><th scope="col">Version</th><th scope="col">Released</th><th scope="col">Estimate</th><th scope="col">What changed</th></tr></thead><tbody>
+          <tr><th scope="row"><a href="https://github.com/farilyaz/Stardust/releases/tag/v2.0.0" rel="noopener">2.0.0</a></th><td>26 December 2026</td><td>about 3400</td><td>152 ± 36 Elo stronger than 1.0.0: a network trained on Leela's data, more speed, better use of the clock</td></tr>
+          <tr><th scope="row"><a href="https://github.com/farilyaz/Stardust/releases/tag/v1.0.0" rel="noopener">1.0.0</a></th><td>12 December 2026</td><td>about 3320</td><td>First release</td></tr>
+        </tbody></table></div>
+        <p>The gain is measured in long games between the two versions. The estimates are rough and don't come from a rating list.</p>
+      </section>
+
+      <section id="install">
+        <h2>Install</h2>
+        <h3>Mac and Linux</h3>
+        <p>Paste this into a terminal. It picks the right build for your computer and puts it in <code>~/.local/bin</code>.</p>
+        <div class="code"><pre><code>curl -fsSL https://raw.githubusercontent.com/farilyaz/Stardust/main/install.sh | sh</code></pre></div>
+        <h3>Windows</h3>
+        <p>Download the Windows file from the <a href="https://github.com/farilyaz/Stardust/releases/latest" rel="noopener">latest release</a>. Pick the <code>avx2</code> build if your computer is from about 2015 or later.</p>
+        <h3>From source</h3>
+        <p>You need <a href="https://rustup.rs" rel="noopener">Rust</a> 1.95 or newer.</p>
+        <div class="code"><pre><code>cargo install --locked --git https://github.com/farilyaz/Stardust</code></pre></div>
+        <p>To check that it works, run <code>stardust bench</code>. It prints how many positions it searched and how fast.</p>
+        <p>You'll also get <code>starwanderer</code>, a research version that is weaker for now. For playing, use <code>stardust</code>.</p>
+      </section>
+
+      <section id="programs">
+        <h2>Use it in a chess program</h2>
+        <p>Stardust speaks UCI, the language most chess programs use to talk to engines. In Cute Chess, Arena, Banksia, En Croissant, Nibbler or ChessBase, add a new UCI engine and choose the <code>stardust</code> file. On Mac and Linux, <code>which stardust</code> tells you where it is.</p>
+        <h3>From Python</h3>
+        <p>With the <a href="https://python-chess.readthedocs.io/en/latest/engine.html" rel="noopener">python-chess</a> library:</p>
+        <div class="code"><pre><code>import chess, chess.engine
+
+with chess.engine.SimpleEngine.popen_uci(&quot;stardust&quot;) as engine:
+    board = chess.Board()
+    result = engine.play(board, chess.engine.Limit(time=1.0))
+    print(result.move)</code></pre></div>
+        <h3>By hand</h3>
+        <p>Run <code>stardust</code> and type:</p>
+        <div class="code"><pre><code>uci
+position startpos moves e2e4
+go movetime 1000</code></pre></div>
+      </section>
+
+      <section id="options">
+        <h2>Options</h2>
+        <p>Your chess program shows these in its engine settings. The defaults are fine for most people. If you change one, make it <code>Threads</code>.</p>
+        <div class="scroll"><table><thead><tr><th scope="col">Option</th><th scope="col">Default</th><th scope="col">What it does</th></tr></thead><tbody><tr><th scope="row"><code>Hash</code></th><td>256</td><td>Memory for positions already searched, in MB</td></tr><tr><th scope="row"><code>Threads</code></th><td>1</td><td>Processor cores to use</td></tr><tr><th scope="row"><code>MultiPV</code></th><td>1</td><td>How many of the best moves to report</td></tr><tr><th scope="row"><code>Move Overhead</code></th><td>30</td><td>Milliseconds kept back each move, in case of lag</td></tr><tr><th scope="row"><code>Ponder</code></th><td>off</td><td>Think during the opponent's turn</td></tr><tr><th scope="row"><code>SyzygyPath</code></th><td>empty</td><td>Folder with Syzygy endgame tablebases</td></tr><tr><th scope="row"><code>UCI_Chess960</code></th><td>off</td><td>Play Chess960</td></tr><tr><th scope="row"><code>Clear Hash</code></th><td>button</td><td>Forget the positions already searched</td></tr></tbody></table></div>
+      </section>
+
+      <section id="local">
+        <h2>Run this site yourself</h2>
+        <p>If you've installed Stardust, this starts the same site on your computer, with the full-speed engine:</p>
+        <div class="code"><pre><code>stardust serve</code></pre></div>
+        <p>Then open <code>http://localhost:8080</code>. It adds one thing the public site can't offer: the <strong>Arena</strong>, where Stardust plays matches against other engines you have installed.</p>
+      </section>
+
+      <section id="questions">
+        <h2>Questions</h2>
+        <h3>Is Stardust free?</h3>
+        <p>Yes. There's no sign-up and nothing to pay, and the code is open source under the MIT license.</p>
+        <h3>Where does the engine run?</h3>
+        <p>In your own browser. The page downloads the engine once, about 9 MB, and then thinks on your device. Your moves aren't sent to a server.</p>
+        <h3>How strong is it?</h3>
+        <p>Version 1.0.0 scored +134 ± 59 Elo against Stockfish set to 3190, over 60 games at 60 seconds plus 0.6 seconds a move. Version 2.0.0 is stronger still; a rough estimate is 3400. In a browser it has less time and speed, so it plays below that.</p>
+        <h3>Is it stronger than Stockfish?</h3>
+        <p>Not at full strength. In 10 long games against it, version 1.0.0 drew 3 and lost 7. Closing that gap is the goal.</p>
+        <h3>Can I use it in my chess program?</h3>
+        <p>Yes. Stardust speaks UCI, so any UCI chess program can run it.</p>
+        <h3>Can I use it to help me in online games?</h3>
+        <p>Please don't. Chess sites ban engine help in games against people. Use it to review the game afterwards.</p>
+      </section>
+
+      <section id="read">
+        <h2>Further reading</h2>
+        <p>Everything about the project is public, including what didn't work.</p>
+        <ul>
+          <li><a href="https://github.com/farilyaz/Stardust/blob/main/CHANGELOG.md" rel="noopener">Changelog</a>: every change and how much stronger it made the engine</li>
+          <li><a href="https://github.com/farilyaz/Stardust/blob/main/EXPERIMENTS.md" rel="noopener">Experiments</a>: the networks we tried, failures included</li>
+          <li><a href="https://github.com/farilyaz/Stardust/blob/main/SPENDING.md" rel="noopener">Spending</a>: where the community's money goes</li>
+          <li><a href="https://github.com/farilyaz/Stardust/blob/main/ROADMAP.md" rel="noopener">Roadmap</a>: what comes next</li>
+          <li><a href="https://github.com/farilyaz/Stardust/blob/main/PAPER.md" rel="noopener">Paper</a>: the research and its results</li>
+          <li><a href="https://github.com/farilyaz/Stardust/blob/main/AGENTS.md" rel="noopener">Code map</a>: where everything is, if you want to change something</li>
+          <li><a href="https://github.com/farilyaz/Stardust/blob/main/CONTRIBUTING.md" rel="noopener">Contributing</a>: how to help</li>
+        </ul>
+        <p>Found a problem? <a href="https://github.com/farilyaz/Stardust/issues" rel="noopener">Tell us on GitHub</a>.</p>
+      </section>
+    </article>
+  </div>
+  <script type="module" src="/dither.js"></script>
+  <script type="module" src="/stars.js"></script>
+  <script type="module" src="/about/about.js"></script>
 </body>
 </html>
