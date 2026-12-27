@@ -331,6 +331,7 @@ impl FloatNet {
                 .collect(),
             head: None,
             tide: None,
+            clash: Default::default(),
         }
     }
 }

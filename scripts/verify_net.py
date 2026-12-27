@@ -17,11 +17,12 @@ def check(ok, text):
     if not ok: bad.append(text)
 
 raw = open(path, "rb").read()
-h, kings, l4 = struct.unpack("<I", raw[8:12])[0], list(raw[12:44]), raw[47]
+h, kings, last = struct.unpack("<I", raw[8:12])[0], list(raw[12:44]), raw[47]
+clash, l4 = (last, 0) if raw[:8] == b"SDNNUE09" else (0, last)
 T.NOVA, T.NOVA_L2, T.NOVA_L3 = True, raw[45], raw[46]
 torch.set_num_threads(1)
-net = T.Nova(h, kings, l4); T.load_nova(net, path)
-print(f"{h} neurons a side, {max(kings) + 1} king buckets, L2 {T.NOVA_L2}, L3 {T.NOVA_L3}, L4 {l4}, {len(raw) / 1e6:.2f} MB")
+net = T.Nova(h, kings, l4, clash); T.load_nova(net, path)
+print(f"{h} neurons a side, {max(kings) + 1} king buckets, L2 {T.NOVA_L2}, L3 {T.NOVA_L3}, L4 {l4}, products across the sides: {("none", "added", "half")[clash]}, {len(raw) / 1e6:.2f} MB")
 K = torch.tensor(kings)
 
 # 1. The same number from both programs, on every sample position (records as the engine writes them).
@@ -69,7 +70,7 @@ with torch.no_grad():
 each = torch.stack([b.abs().topk(32, 0)[0].sum(0) for b in w.split(768)]).max(0)[0]
 worst = float((each + fb.abs()).max()) * 255
 check(top < 32767, f"first layer: largest sum seen {top:.0f}, any 32 pieces at most {worst:.0f}, limit 32767")
-check(h * 127 * 127 < 2**31 and 2 * 127 * 127 < 2**15, f"L2: at most {h * 127 * 127:,} of 2,147,483,647, pairs {2*127*127} of 32,767")
+check(net.products * 127 * 127 < 2**31 and 2 * 127 * 127 < 2**15, f"L2: at most {net.products * 127 * 127:,} of 2,147,483,647, pairs {2*127*127} of 32,767")
 
 # 3. Weights against their caps, and the neurons.
 at_cap = lambda t: float((t.abs() > T.LIMIT - 0.01).float().mean())
@@ -81,10 +82,7 @@ with torch.no_grad():
         a = [T.F.embedding_bag(i, torch.cat([w, torch.zeros(1, h)]), mode="sum") + fb for i in (ob, pb)]
         a = [v.clamp(0, 1) for v in a]
         on["first layer"] = on["first layer"] + (a[0] > 0).float().sum(0) + (a[1] > 0).float().sum(0)
-        act = torch.cat([v[:, : h // 2] * v[:, h // 2 :] for v in a], 1); act = torch.floor(act * 127) / 127
-        busy = float((act > 0).float().mean())
-        y = (torch.einsum("ni,nki->nk", act, net.w2[b]) + net.b2[b]).clamp(0, 1)
-        z = (torch.einsum("ni,nki->nk", torch.cat([y, y * y], 1), net.w3[b]) + net.b3[b]).clamp(0, 1)
+        net(ob, pb, o, p, b); busy = float(net.busy); y, z = net.values
         seen.index_add_(0, b, torch.ones(n))
         for name, v in (("L2", y), ("L3", z)):
             on[name] = on[name] + torch.zeros(16, v.shape[1]).index_add_(0, b, (v > 0).float())
@@ -99,7 +97,7 @@ loss = lambda n: float(np.mean([T.loss_of(n, r, K).item() for r in test.split(10
 with torch.no_grad(): stored = loss(net)
 print(f"      held-out loss as stored {stored:.6f}")
 if len(sys.argv) > 5:
-    fine = T.Nova(h, kings, l4); fine.load_state_dict(torch.load(sys.argv[5], map_location="cpu")["net"])
+    fine = T.Nova(h, kings, l4, clash); fine.load_state_dict(torch.load(sys.argv[5], map_location="cpu")["net"])
     with torch.no_grad(): exact = loss(fine)
     check(stored < exact * 1.02, f"rounding costs {stored / exact - 1:+.2%} of the loss ({exact:.6f} before)")
     m = fine.merged().detach()

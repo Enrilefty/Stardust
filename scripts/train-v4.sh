@@ -20,6 +20,7 @@ MONTHS=${MONTHS:-"02-feb 03-mar 04-apr 05-may 06-jun"}
 KEEP=${KEEP:-2}                    # one position in this many: about 5 billion from five months
 HIDDEN=${HIDDEN:-768}
 KINGS=${KINGS:-flat}               # flat, or buckets
+CLASH=${CLASH:-0}                  # products across the two sides: 0 none, 1 added, 2 half
 LR=${LR:-0.001}
 BATCH=${BATCH:-16384}
 EPOCH=${EPOCH:-250000000}          # between two measurements
@@ -72,7 +73,7 @@ say "${#shards[@]} shards ready"
 
 train() { # out file, trainer options
   local out=$1; shift
-  OMP_NUM_THREADS=4 python3 kaggle/train_gpu.py --arch nova --hidden "$HIDDEN" --kings "$KINGS" --lr "$LR" --batch "$BATCH" \
+  OMP_NUM_THREADS=4 python3 kaggle/train_gpu.py --arch nova --hidden "$HIDDEN" --kings "$KINGS" --clash "$CLASH" --lr "$LR" --batch "$BATCH" \
     --watch "$WORK/shards/*.bin" --patience 100000 --out "$out" "$@" >> "$out.log" 2>&1
 }
 if [ ! -e "$WORK/checks/passed" ]; then

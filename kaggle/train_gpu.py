@@ -204,16 +204,20 @@ class Nova(torch.nn.Module):
     """L1 (factorised king buckets) -> pairwise product -> per-bucket deep head
     with a skip connection, two outputs: score and its expected error."""
 
-    def __init__(self, hidden, kings, l4=0):
+    def __init__(self, hidden, kings, l4=0, clash=0):
         super().__init__()
         self.h, self.kings, self.layers, self.l4 = hidden, list(kings), ("nova", l4) if l4 else ("nova",), l4
+        # Products across the sides (RESEARCH-V4.md): 0 none, 1 added to those within a side, 2 in place of half of them.
+        self.clash, self.products = clash, 2 * hidden if clash == 1 else hidden
+        if clash:
+            self.layers += ("clash", clash)
         self.rows = (max(kings) + 1) * FEATURES
         self.ft = torch.nn.Parameter(torch.zeros(self.rows + 1, hidden))
         self.factor = torch.nn.Parameter((torch.rand(FEATURES + 1, hidden) - 0.5) * 0.2)
         self.fb = torch.nn.Parameter((torch.rand(hidden) - 0.5) * 0.1 + 0.25)
         nb, l2, l3 = NOVA_BUCKETS, NOVA_L2, NOVA_L3
         r = lambda *n: torch.nn.Parameter((torch.rand(*n) - 0.5) * 2 / math.sqrt(n[-1]))
-        self.w2, self.b2 = r(nb, l2, hidden), torch.nn.Parameter(torch.full((nb, l2), START))
+        self.w2, self.b2 = r(nb, l2, self.products), torch.nn.Parameter(torch.full((nb, l2), START))
         self.w3, self.b3 = r(nb, l3, 2 * l2), torch.nn.Parameter(torch.full((nb, l3), START))
         if l4:  # a third hidden layer, between L3 and the output
             self.w5, self.b5 = r(nb, l4, l3), torch.nn.Parameter(torch.full((nb, l4), START))
@@ -234,13 +238,20 @@ class Nova(torch.nn.Module):
         def side(idx_b, idx):
             x = (F.embedding_bag(idx_b, self.ft, mode="sum", padding_idx=self.rows)
                  + F.embedding_bag(idx, self.factor, mode="sum", padding_idx=FEATURES) + self.fb).clamp(0, 1)
-            return x[:, :half] * x[:, half:]
+            return x[:, :half], x[:, half:]
 
-        act = torch.cat([side(own_b, own), side(opp_b, opp)], 1)
+        (a, b), (c, d) = side(own_b, own), side(opp_b, opp)
+        if self.clash == 0:
+            act = torch.cat([a * b, c * d], 1)
+        elif self.clash == 1:
+            act = torch.cat([a * b, c * d, a * d, c * b], 1)
+        else:
+            q = half // 2
+            act = torch.cat([a[:, :q] * b[:, :q], c[:, :q] * d[:, :q], a[:, q:] * d[:, q:], c[:, q:] * b[:, q:]], 1)
         # The engine keeps floor(product * 127): train on the same grid.
         act = act + (torch.floor(act * NOVA_QP) / NOVA_QP - act).detach()
         n = len(bucket)
-        y = (act @ self.w2.reshape(-1, self.h).t()).view(n, NOVA_BUCKETS, NOVA_L2)
+        y = (act @ self.w2.reshape(-1, self.products).t()).view(n, NOVA_BUCKETS, NOVA_L2)
         y = y[torch.arange(n, device=y.device), bucket] + self.b2[bucket]
         c = clip(y)
         self.awake = awake(c, bucket), None
@@ -250,6 +261,7 @@ class Nova(torch.nn.Module):
             z = clip(torch.bmm(self.w5[bucket], z.unsqueeze(2)).squeeze(2) + self.b5[bucket])
         out = torch.bmm(self.w4[bucket], torch.cat([z, d], 1).unsqueeze(2)).squeeze(2) + self.b4[bucket]
         self.awake = self.awake[0], awake(z, bucket)
+        self.values = c.detach(), z.detach()
         self.busy = (act > 0).float().mean().detach()  # share of L2's inputs the engine must visit
         return out[:, 0], out[:, 1]
 
@@ -257,8 +269,9 @@ class Nova(torch.nn.Module):
 def save_nova(net, path):
     f32 = lambda t: t.detach().float().cpu().numpy().astype("<f4").tobytes()
     w2 = net.w2.detach().permute(0, 2, 1)  # [bucket][input][L2], for the engine's sparse product
-    parts = [b"SDNNUE05", struct.pack("<I", net.h), bytes(net.kings),
-             bytes([NOVA_BUCKETS, NOVA_L2, NOVA_L3, getattr(net, "l4", 0)]),
+    clash = getattr(net, "clash", 0)
+    parts = [b"SDNNUE09" if clash else b"SDNNUE05", struct.pack("<I", net.h), bytes(net.kings),
+             bytes([NOVA_BUCKETS, NOVA_L2, NOVA_L3, clash or getattr(net, "l4", 0)]),
              rounded(net.merged().clamp(-LIMIT, LIMIT), QA).astype("<i2").tobytes(),
              rounded(net.fb.clamp(-LIMIT, LIMIT), QA).astype("<i2").tobytes(),
              rounded(w2.clamp(-LIMIT, LIMIT), QB).astype("<i1").tobytes(),
@@ -294,20 +307,21 @@ def load_nova(net, path):
         raise SystemExit(f"{path} has {h} neurons, not {net.h}")
     dev = net.fb.device
     t = lambda a, q: torch.tensor(a.astype(np.float32) / q, device=dev)
-    if magic == b"SDNNUE05":
-        if list(data[12:44]) != net.kings or tuple(data[44:48]) != (NOVA_BUCKETS, NOVA_L2, NOVA_L3, net.l4):
+    clash = getattr(net, "clash", 0)
+    if magic in (b"SDNNUE05", b"SDNNUE09"):
+        if list(data[12:44]) != net.kings or tuple(data[44:48]) != (NOVA_BUCKETS, NOVA_L2, NOVA_L3, clash or net.l4) or (magic[7:] == b"9") != bool(clash):
             raise SystemExit(f"{path} has a different king layout or head")
         at = 48
         shorts = np.frombuffer(data, dtype="<i2", count=net.rows * h + h, offset=at)
         at += shorts.nbytes
-        w2 = np.frombuffer(data, dtype="<i1", count=NOVA_BUCKETS * h * NOVA_L2, offset=at)
+        w2 = np.frombuffer(data, dtype="<i1", count=NOVA_BUCKETS * net.products * NOVA_L2, offset=at)
         at += w2.nbytes
         floats = np.frombuffer(data, dtype="<f4", offset=at)
         with torch.no_grad():
             net.ft[: net.rows] = t(shorts[: net.rows * h], QA).reshape(net.rows, h)
             net.factor.zero_()
             net.fb[:] = t(shorts[net.rows * h :], QA)
-            net.w2[:] = t(w2, QB).reshape(NOVA_BUCKETS, h, NOVA_L2).permute(0, 2, 1)
+            net.w2[:] = t(w2, QB).reshape(NOVA_BUCKETS, net.products, NOVA_L2).permute(0, 2, 1)
             k = 0
             for p in (net.b2, net.w3, net.b3, *((net.w5, net.b5) if net.l4 else ()), net.w4, net.b4):
                 p.copy_(torch.tensor(floats[k : k + p.numel()].copy(), device=dev).reshape(p.shape))
@@ -910,6 +924,8 @@ def main():
                     help="nova: the SDNNUE05 network of ARCHITECTURE.md; doubletake: SDNNUE07, DOUBLETAKE.md; "
                          "mentor: the transformer of MENTOR.md, --hidden 128, 256 or 384 wide")
     ap.add_argument("--l4", type=int, default=0, help="nova: neurons in a third hidden layer (0: none)")
+    ap.add_argument("--clash", type=int, default=0, choices=[0, 1, 2],
+                    help="nova: products across the two sides (0: none, 1: added, 2: in place of half of those within a side)")
     ap.add_argument("--slow", type=int, default=256, help="tide: width of the slow network")
     ap.add_argument("--neck", type=int, default=0, help="tide: width of the slow network's answer (0: as wide as --slow)")
     ap.add_argument("--sees", choices=["kings", "pawns"], default="kings", help="tide: pawns and kings, or only pawns")
@@ -1045,7 +1061,7 @@ def main():
 
     layout = FLAT if args.kings == "flat" else NOVA_KINGS if NOVA else KING_LAYOUT
     kings = torch.tensor(layout, device=dev)
-    layers = (("nova", args.l4) if args.l4 else ("nova",)) if NOVA else tuple(int(x) for x in args.layers.split(",") if x)
+    layers = (("nova", args.l4) if args.l4 else ("nova",)) + (("clash", args.clash) if args.clash else ()) if NOVA else tuple(int(x) for x in args.layers.split(",") if x)
     double = args.arch == "doubletake"
     if MENTOR:
         if args.init:
@@ -1065,7 +1081,7 @@ def main():
                    "scales" in args.writes, args.sees).to(dev)
         layers = net.layers
     else:
-        net = (Nova(args.hidden, layout, args.l4) if NOVA else Net(args.hidden, layout, layers)).to(dev)
+        net = (Nova(args.hidden, layout, args.l4, args.clash) if NOVA else Net(args.hidden, layout, layers)).to(dev)
     if args.init:
         (load_doubletake if double else load_nova if NOVA else load_network)(net, args.init)
     opt = torch.optim.Adam([p for p in net.parameters() if p.requires_grad], lr=args.lr, betas=(0.9, 0.999), eps=1e-8)
