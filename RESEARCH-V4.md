@@ -210,3 +210,20 @@ Three dials instead of dozens of thresholds. P is measured, so a new network nee
 **What is old and what may be new.** Depth counted in −ln of a move's probability is Realization Probability Search (Tsuruoka and others, shogi, 2002), which used the chance that a strong player plays the move. ProbCut (Buro, 1995) sets cuts from measured errors of shallow searches, and RankCut (Lim and Lee, 2006) from a move's place. What we have not found elsewhere is the chance measured by randomised trials inside the engine's own search, for its own window, and used for every reduction. A short search is no proof that nobody has done it.
 
 **Limits.** The trials change the hash table for the search around them, the positions come from our own games, and only moves that today's rules keep were fitted. Better ranking is not yet more strength: every learned decision we tried before lost in games. Matches are running.
+
+**First games, 40,000 positions a move, 200 each: both lost.** With C = 0.6 the rule scored −40.1 ± 29.7 against today's rules, and with C = 1.0 −45.4 ± 29.3 (the same openings, so the two are not independent). Average reductions were matched to today's. The first versions also shorten good captures and the second move, which today's rule leaves alone; three variants that keep those protected are queued. The other suspect is that P counts how often a cut is wrong, not how much it costs.
+
+### Half the width, the same error (27 December)
+
+| Network | Held-out error | Error inside the search (main / quiescence) | Games against plain |
+|---|---:|---:|---:|
+| plain, 1024 | 0.00290 | 933 / 921 | – |
+| three-warm, 1024 (hidden neurons awake) | 0.00244 | 1000 / 996 | −9.6 ± 25.5 |
+| two, 1024 (half asleep) | 0.00248 | 1181 / 1157 | −34.9 ± 24.6 |
+| two-flat, 1024 | 0.00242 | 1179 / 1147 | not played |
+| **two-512** | 0.00250 | 1139 / 1127 | not played |
+| pawns-flat (Tide and Wave) | 0.00239 | 1205 / 1182 | not played |
+
+- Halving the first layer cost almost nothing at 400 million positions, on either measure, and an evaluation takes 212 ns instead of 298 on an M2.
+- The slow pawn network has the lowest held-out error and the highest error inside the search. So far it has not earned its cost.
+- In the three networks with games, the order inside the search is the order in the games, and the held-out order is not. Three networks are few, and both ranges are wide, but it supports judging shapes this way.
