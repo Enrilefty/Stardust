@@ -1,6 +1,7 @@
 //! Transposition table, shared between search threads without locks.
+use crate::memory::{Lines, Zero};
 use crate::types::Move;
-use std::sync::atomic::{AtomicU64, AtomicU8, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering::Relaxed};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Bound {
@@ -17,53 +18,68 @@ pub struct Entry {
     pub score: i16,
     pub depth: u8,
     pub bound: Bound,
-    age: u8,
 }
 
-impl Entry {
-    fn pack(self) -> u64 {
-        self.mv.0 as u64
-            | (self.score as u16 as u64) << 16
-            | (self.depth as u64) << 32
-            | (self.bound as u64) << 40
-            | (self.age as u64) << 48
+/// An entry with its key and age in one 64-bit number, read and written in one piece, so
+/// threads never see half of one. From the low end: move 16 bits, score 16, depth 7,
+/// bound 2, age 5, and 18 bits of the position's hash (the bucket comes from other bits).
+/// A wrong match, about one in 30,000 probes of a full table, is harmless as a move: the
+/// search only tries moves it generated.
+#[derive(Clone, Copy)]
+struct Packed(u64);
+
+const KEY: u32 = 46;
+const AGES: u8 = 32;
+
+impl Packed {
+    fn new(key: u64, e: Entry, age: u8) -> Self {
+        Packed(
+            e.mv.0 as u64
+                | (e.score as u16 as u64) << 16
+                | (e.depth as u64) << 32
+                | (e.bound as u64) << 39
+                | (age as u64) << 41
+                | key >> KEY << KEY,
+        )
     }
-    fn unpack(x: u64) -> Self {
-        let bound = [Bound::None, Bound::Upper, Bound::Lower, Bound::Exact][(x >> 40 & 3) as usize];
+    fn matches(self, key: u64) -> bool {
+        (self.0 ^ key) >> KEY == 0 && !self.empty()
+    }
+    fn empty(self) -> bool {
+        self.0 >> 39 & 3 == 0
+    }
+    fn depth(self) -> i32 {
+        (self.0 >> 32 & 127) as i32
+    }
+    fn age(self) -> u8 {
+        (self.0 >> 41) as u8 & (AGES - 1)
+    }
+    fn entry(self) -> Entry {
+        let bound = [Bound::None, Bound::Upper, Bound::Lower, Bound::Exact];
         Entry {
-            mv: Move(x as u16),
-            score: (x >> 16) as i16,
-            depth: (x >> 32) as u8,
-            bound,
-            age: (x >> 48) as u8,
+            mv: Move(self.0 as u16),
+            score: (self.0 >> 16) as i16,
+            depth: self.depth() as u8,
+            bound: bound[(self.0 >> 39 & 3) as usize],
         }
     }
 }
 
-/// The key is stored XORed with the data, so a torn write never matches.
-#[derive(Default)]
-struct Slot {
-    check: AtomicU64,
-    data: AtomicU64,
-}
-
-impl Slot {
-    fn read(&self) -> (u64, Entry) {
-        let data = self.data.load(Relaxed);
-        (self.check.load(Relaxed) ^ data, Entry::unpack(data))
-    }
-}
-
-/// Four slots filling one cache line, so a probe costs one memory access and a
-/// new result can replace the least useful of four instead of whatever was there.
+/// Eight entries filling one cache line, so a probe costs one memory access and a
+/// new result can replace the least useful of eight instead of whatever was there.
 #[derive(Default)]
 #[repr(align(64))]
-struct Bucket([Slot; 4]);
+struct Bucket([AtomicU64; 8]);
 
 pub struct Table {
-    buckets: Vec<Bucket>,
+    buckets: Lines<Bucket>,
     age: AtomicU8,
+    /// Whether a search has begun since the table was last blank.
+    used: AtomicBool,
 }
+
+// SAFETY: numbers; zero is an empty slot.
+unsafe impl Zero for Bucket {}
 
 /// Asks the processor to fetch the cache line of `x` ahead of its use.
 #[inline]
@@ -80,46 +96,25 @@ pub fn prefetch<T>(x: &T) {
     }
 }
 
-/// An empty vector with room for `n`. On Linux a big one asks for 2 MB memory pages
-/// before it is filled: with 4 KB pages, most reads of a large table must also look up
-/// where its page is. Elsewhere, and if refused, it is an ordinary vector.
-pub fn roomy<T>(n: usize) -> Vec<T> {
-    let v = Vec::with_capacity(n);
-    #[cfg(target_os = "linux")]
-    {
-        extern "C" {
-            fn madvise(at: *mut std::ffi::c_void, len: usize, advice: i32) -> i32;
-        }
-        const HUGE: usize = 2 << 20;
-        const MADV_HUGEPAGE: i32 = 14;
-        let (from, bytes) = (v.as_ptr() as usize, n * std::mem::size_of::<T>());
-        let (start, end) = (from.next_multiple_of(HUGE), (from + bytes) / HUGE * HUGE);
-        if start < end {
-            // SAFETY: whole pages inside the vector's own memory; the advice changes no contents.
-            unsafe { madvise(start as *mut _, end - start, MADV_HUGEPAGE) };
-        }
-    }
-    v
-}
-
 impl Table {
     pub fn new(megabytes: usize) -> Self {
         let wanted = (megabytes.max(1) * 1024 * 1024 / std::mem::size_of::<Bucket>()).max(1);
         // Largest power of two that fits.
         let size = 1usize << wanted.ilog2();
-        let mut buckets = roomy(size);
-        buckets.resize_with(size, Bucket::default);
-        Table { buckets, age: AtomicU8::new(0) }
+        Table { buckets: Lines::zeros(size), age: AtomicU8::new(0), used: AtomicBool::new(false) }
     }
     pub fn clear(&self) {
+        if !self.used.swap(false, Relaxed) {
+            return;
+        }
         for s in self.buckets.iter().flat_map(|b| &b.0) {
-            s.check.store(0, Relaxed);
-            s.data.store(0, Relaxed);
+            s.store(0, Relaxed);
         }
         self.age.store(0, Relaxed);
     }
     pub fn new_search(&self) {
-        self.age.fetch_add(1, Relaxed);
+        self.used.store(true, Relaxed);
+        self.age.store((self.age.load(Relaxed) + 1) % AGES, Relaxed);
     }
     fn bucket(&self, key: u64) -> &Bucket {
         &self.buckets[key as usize & (self.buckets.len() - 1)]
@@ -130,10 +125,8 @@ impl Table {
         prefetch(self.bucket(key));
     }
     pub fn get(&self, key: u64) -> Option<Entry> {
-        self.bucket(key).0.iter().find_map(|s| {
-            let (k, e) = s.read();
-            (k == key && e.bound != Bound::None).then_some(e)
-        })
+        let slots = self.bucket(key).0.iter().map(|s| Packed(s.load(Relaxed)));
+        slots.into_iter().find(|p| p.matches(key)).map(Packed::entry)
     }
     pub fn put(&self, key: u64, mv: Move, score: i32, depth: i32, bound: Bound) {
         let (b, age) = (self.bucket(key), self.age.load(Relaxed));
@@ -141,30 +134,35 @@ impl Table {
         // empty first, then entries from earlier searches, then the shallowest.
         let mut target = &b.0[0];
         let mut worst = i32::MAX;
-        let mut same = false;
+        let mut old = None;
         for s in &b.0 {
-            let (k, e) = s.read();
-            if k == key && e.bound != Bound::None {
-                (target, same) = (s, true);
+            let p = Packed(s.load(Relaxed));
+            if p.matches(key) {
+                (target, old) = (s, Some(p));
                 break;
             }
-            let value = if e.bound == Bound::None {
-                -1000
-            } else {
-                e.depth as i32 - if e.age == age { 0 } else { 256 }
+            let value = match p.empty() {
+                true => -1000,
+                false => p.depth() - if p.age() == age { 0 } else { 256 },
             };
             if value < worst {
                 (target, worst) = (s, value);
             }
         }
-        let (_, e) = target.read();
-        if same && e.age == age && bound != Bound::Exact && depth + 3 < e.depth as i32 {
-            return;
+        let mut mv = mv;
+        if let Some(p) = old {
+            if p.age() == age && bound != Bound::Exact && depth + 3 < p.depth() {
+                return;
+            }
+            if mv.is_none() {
+                mv = p.entry().mv;
+            }
         }
-        let mv = if mv.is_none() && same { e.mv } else { mv };
-        let new = Entry { mv, score: score as i16, depth: depth.max(0) as u8, bound, age }.pack();
-        target.check.store(key ^ new, Relaxed);
-        target.data.store(new, Relaxed);
+        let depth = depth.clamp(0, 127) as u8;
+        target.store(
+            Packed::new(key, Entry { mv, score: score as i16, depth, bound }, age).0,
+            Relaxed,
+        );
     }
     /// Permille of sampled slots used by this search.
     pub fn fill(&self) -> usize {
@@ -172,9 +170,9 @@ impl Table {
         let slots = self.buckets.iter().take(250).flat_map(|b| &b.0);
         let (mut n, mut used) = (0, 0);
         for s in slots {
-            let (_, e) = s.read();
+            let p = Packed(s.load(Relaxed));
             n += 1;
-            used += (e.bound != Bound::None && e.age == age) as usize;
+            used += (!p.empty() && p.age() == age) as usize;
         }
         used * 1000 / n.max(1)
     }
@@ -198,9 +196,9 @@ mod tests {
     #[test]
     fn buckets_keep_deep_entries() {
         let t = Table::new(1);
-        let step = t.buckets.len() as u64; // keys that share a bucket
+        let step = 1 << KEY; // keys that share a bucket
         t.put(5, Move(1), 10, 30, Bound::Exact);
-        for i in 1..=8 {
+        for i in 1..=16 {
             t.put(5 + i * step, Move(2), 0, 1, Bound::Lower);
         }
         assert_eq!(t.get(5).map(|e| e.depth), Some(30));

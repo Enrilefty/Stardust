@@ -2,6 +2,7 @@
 //! that search can prune less where the score cannot be trusted.
 use crate::attacks;
 use crate::board::Board;
+use crate::memory::Embedded;
 use crate::nnue::{Accumulator, Network};
 use crate::types::*;
 use std::sync::Arc;
@@ -25,7 +26,12 @@ pub enum Evaluator {
 impl Evaluator {
     /// The trained network that ships with the engine.
     pub fn builtin() -> Self {
-        let net = Network::from_bytes(include_bytes!("../nets/stardust.nnue"));
+        const FILE: &[u8] = include_bytes!("../nets/stardust.nnue");
+        // The first layer starts 44 bytes into the file, or 48 in a layered network.
+        const PAD: usize = if FILE[7] == b'3' { 20 } else { 16 };
+        static NET: Embedded<PAD, { FILE.len() }> =
+            Embedded { pad: [0; PAD], bytes: *include_bytes!("../nets/stardust.nnue") };
+        let net = Network::from_static(&NET.bytes);
         Evaluator::Nnue(Arc::new(net.expect("the built-in network is valid")))
     }
     pub fn network(&self) -> Option<&Network> {

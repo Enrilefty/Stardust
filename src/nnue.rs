@@ -17,6 +17,7 @@
 //! load as one bucket.
 use crate::board::Board;
 use crate::eval::{Eval, MAX_EVAL};
+use crate::memory::Weights;
 use crate::types::*;
 
 pub const MAGIC: &[u8; 8] = b"SDNNUE03";
@@ -70,6 +71,8 @@ const MAX_HIDDEN: usize = 4096;
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(align(64))]
 struct Line([i16; 32]);
+// SAFETY: numbers.
+unsafe impl crate::memory::Zero for Line {}
 
 /// Numbers that start on a cache line, so that no vector register is ever loaded from
 /// two lines. A whole number of lines is kept; the length counts what was asked for.
@@ -78,10 +81,7 @@ pub struct Aligned(Vec<Line>, usize);
 
 impl Aligned {
     pub fn zeros(n: usize) -> Self {
-        let lines = n.div_ceil(32);
-        let mut v = crate::tt::roomy(lines);
-        v.resize(lines, Line([0; 32]));
-        Aligned(v, n)
+        Aligned(crate::memory::zeros(n.div_ceil(32)), n)
     }
 }
 
@@ -115,9 +115,9 @@ pub struct Network {
     pub hidden: usize,
     /// King bucket for each king square, as in `king_slot`.
     pub kings: [u8; 32],
-    pub feature_weights: Aligned,
+    pub feature_weights: Weights,
     pub feature_biases: Vec<i16>,
-    pub output_weights: Aligned,
+    pub output_weights: Weights,
     /// The same as bytes (all are within 127) for `bytes::sums`; empty without it.
     pub output_bytes: Vec<i8>,
     pub output_biases: Vec<i32>,
@@ -262,8 +262,17 @@ impl Network {
     }
 
     pub fn from_bytes(data: &[u8]) -> Result<Self, String> {
+        Self::parse(data, Weights::copied)
+    }
+
+    /// Like `from_bytes`, but the big weight tables stay where they are.
+    pub fn from_static(data: &'static [u8]) -> Result<Self, String> {
+        Self::parse(data, Weights::borrowed)
+    }
+
+    fn parse<'a>(data: &'a [u8], keep: fn(&'a [u8]) -> Weights) -> Result<Self, String> {
         if data.len() >= 8 && &data[..8] == NOVA_MAGIC {
-            return Self::from_nova_bytes(data);
+            return Self::from_nova_bytes(data, keep);
         }
         if data.len() < 12 || (&data[..8] != MAGIC && &data[..8] != MAGIC_V2) {
             return Err("not a Stardust network".into());
@@ -286,15 +295,14 @@ impl Network {
             return Err("network file has the wrong length".into());
         }
         let data = &data[start..];
-        let mut w =
-            data[..shorts * 2].as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes([b[0], b[1]]));
+        let mut at = 0;
         let mut take = |n: usize| {
-            let mut v = crate::tt::roomy::<i16>(n);
-            v.extend(w.by_ref().take(n));
-            v
+            let part = &data[at..][..2 * n];
+            at += 2 * n;
+            keep(part)
         };
         let feature_weights = take(rows * hidden);
-        let feature_biases = take(hidden);
+        let feature_biases = take(hidden).to_vec();
         let output_weights = take(BUCKETS * 4 * hidden);
         // Larger weights would overflow the 16-bit products in `evaluate`.
         if output_weights.iter().any(|w| w.abs() > 127) {
@@ -305,16 +313,16 @@ impl Network {
         Ok(Network {
             hidden,
             kings,
-            feature_weights: feature_weights.into(),
+            feature_weights,
             feature_biases,
             output_bytes: as_bytes(&output_weights),
-            output_weights: output_weights.into(),
+            output_weights,
             output_biases,
             head: None,
         })
     }
 
-    fn from_nova_bytes(data: &[u8]) -> Result<Self, String> {
+    fn from_nova_bytes<'a>(data: &'a [u8], keep: fn(&'a [u8]) -> Weights) -> Result<Self, String> {
         if data.len() < 48 {
             return Err("network file has the wrong length".into());
         }
@@ -337,7 +345,8 @@ impl Network {
         if data.len() != 48 + shorts * 2 + nb * hidden * L2 + floats * 4 {
             return Err("network file has the wrong length".into());
         }
-        let mut at = 48;
+        let feature_weights = keep(&data[48..][..rows * hidden * 2]);
+        let mut at = 48 + rows * hidden * 2;
         let mut i16s = |n: usize| {
             let v = data[at..at + 2 * n]
                 .as_chunks::<2>()
@@ -348,7 +357,6 @@ impl Network {
             at += 2 * n;
             v
         };
-        let feature_weights: Vec<i16> = i16s(rows * hidden);
         let feature_biases: Vec<i16> = i16s(hidden);
         let w2: Vec<i8> = data[at..at + nb * hidden * L2].iter().map(|&b| b as i8).collect();
         at += nb * hidden * L2;
@@ -371,9 +379,9 @@ impl Network {
         Ok(Network {
             hidden,
             kings,
-            feature_weights: feature_weights.into(),
+            feature_weights,
             feature_biases,
-            output_weights: Aligned::default(),
+            output_weights: Weights::default(),
             output_bytes: Vec::new(),
             output_biases: Vec::new(),
             head: Some(Box::new(Head::new(w2, [b2, w3, b3], third, [w4, b4]))),
@@ -1134,7 +1142,7 @@ pub(crate) mod tests {
             kings: NOVA_KINGS,
             feature_weights: fw.into(),
             feature_biases: fb,
-            output_weights: Aligned::default(),
+            output_weights: Weights::default(),
             output_bytes: Vec::new(),
             output_biases: Vec::new(),
             head: Some(Box::new(head)),
