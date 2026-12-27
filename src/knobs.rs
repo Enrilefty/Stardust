@@ -107,6 +107,8 @@ knobs! {
     /// searched a ply shallower; the band in centipawns, divided by the depth.
     calm = 0.0,
     calmband = 60.0,
+    /// 1: a side that can repeat an earlier position with its next move scores at least a draw.
+    soon = 0.0,
     /// The part of a ply lost in rounding a reduction is carried down the line (0: forgotten).
     carry = 0.0,
     /// A quiet remembered move that refutes the position from the table gets its history reward.

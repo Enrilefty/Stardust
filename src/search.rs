@@ -711,6 +711,13 @@ impl Searcher {
         (4..=span).step_by(2).any(|back| self.keys[last - back] == board.hash)
     }
 
+    /// Whether the side to move can bring back an earlier position with its next move.
+    fn can_repeat(&self, board: &Board) -> bool {
+        let last = self.keys.len() - 1;
+        let span = (board.halfmove as usize).min(last);
+        (3..=span).step_by(2).any(|back| board.one_step_from(self.keys[last - back]))
+    }
+
     fn evaluate(&mut self, board: &Board, ply: usize) -> Eval {
         // Positions recur through transpositions and every iteration, so raw
         // network scores are kept by hash: a hit skips the network entirely.
@@ -984,6 +991,13 @@ impl Searcher {
             }
             alpha = alpha.max(-MATE + ply as i32);
             beta = beta.min(MATE - ply as i32 - 1);
+            if alpha >= beta {
+                return alpha;
+            }
+        }
+
+        if k.soon > 0.0 && ply > 0 && alpha < 0 && self.can_repeat(board) {
+            alpha = 0;
             if alpha >= beta {
                 return alpha;
             }
