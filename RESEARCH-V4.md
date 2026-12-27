@@ -330,4 +330,4 @@ First runs, 256 neurons, 1.8 million positions, far too few to judge: held-out e
 
 The byte accumulator is not in the engine yet; these figures use 16-bit sums. Deep 2,048 takes three times the time of today's network, so it must judge much better to win games on a clock.
 
-**Test.** `shapes-6`: deep 1,024, the same without blocks, deep 2,048, deep 2,048 with three bits. `shapes-7`: deep 2,048 with three values, clash half 1,024, deep 1,024 without products across the sides, deep 1,024 from a second start. 400 million positions each.
+**Test.** `shapes-6`: clash half 768, clash all 512, 768 with king buckets, and clash half 768 with 32 neurons in the first hidden layer. `shapes-7`: deep 1,024, the same without blocks, deep 2,048, deep 2,048 with three bits. `shapes-8`: deep 2,048 with three values, clash half 1,024, deep 1,024 without products across the sides, deep 1,024 from a second start. 400 million positions each.
