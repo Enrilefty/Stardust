@@ -191,6 +191,8 @@ Read on 28 December: [Bayeselo](https://www.remi-coulom.fr/Bayesian-Elo/) by Ré
 
 **What "optimising for CCRL" therefore means:** strength at about 15 minutes for 40 moves on one core with 256 MB, on an AVX2 processor shared with other games, against engines within 400 Elo, from ordinary openings. There is no trick in the rating formula to exploit.
 
+**What was wrong in our own tests, and is fixed since 28 December:** no match had ever used a repeating clock; the engine wasted 6 to 7% of one and rushed its time into the last moves; the book was lopsided; the hash was 64 or 128 MB; most matches had no endgame tables; and games ran on every core at once.
+
 ### Where the edge could be
 
 1. **A small network under load.** Triumviratus measured one engine losing **46% of its speed** with 18 others running on the same processor, because every copy competes for the same cache. Its network was about 245 MB and Gaia's is 142 MB. Ours is **12 MB**. Ours lost **29%** with 10 copies running on an i5-14600KF (2.62 to 1.87 million positions a second each). The two are not directly comparable: the number of copies and the processor differ, a training was running on ours at the time, and that processor mixes fast and slow cores, which alone lowers the average. Still to do: the same test for Stockfish on the same machine.

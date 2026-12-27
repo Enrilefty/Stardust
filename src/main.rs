@@ -39,8 +39,9 @@ const USAGE: &str = "usage: stardust [command] [--option value ...]
   match               --pairs --movetime (ms) or --nodes --threads --seed --elo0 --elo1
                       --a-net --b-net
   versus              two UCI programs: --a --a-options --b --b-options, rest as above;
-                      --tc 10+0.1 plays with clocks instead; --pgn FILE saves the games;
-                      --book FILE plays other openings (books/varied.txt)
+                      --tc 10+0.1 plays with clocks instead, --tc 40/900 as CCRL does;
+                      --pgn FILE saves the games; --book FILE plays other openings
+                      (books/natural.txt: level; books/varied.txt: lopsided)
                       (options look like Threads=1,UCI_Elo=2000)";
 
 type CliResult = Result<(), String>;
@@ -243,15 +244,7 @@ fn run(cmd: &str, o: &Options) -> CliResult {
             };
             let limit = match (o.get("nodes", 0u64)?, o.0.get("tc")) {
                 (n, _) if n > 0 => Limit::Nodes(n),
-                // Seconds plus increment, such as 10+0.1.
-                (_, Some(tc)) => {
-                    let (base, inc) = tc.split_once('+').unwrap_or((tc, "0"));
-                    let ms = |x: &str| x.parse::<f64>().map(|s| (s * 1000.0) as u64);
-                    Limit::Clock(
-                        ms(base).map_err(|_| "bad --tc")?,
-                        ms(inc).map_err(|_| "bad --tc")?,
-                    )
-                }
+                (_, Some(tc)) => Limit::parse_clock(tc)?,
                 _ => Limit::Time(o.get("movetime", 50)?),
             };
             let options = VersusOptions {

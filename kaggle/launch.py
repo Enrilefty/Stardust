@@ -15,10 +15,10 @@
                                                  # and play the best at 60+0.6 (CPU)
     python3 kaggle/launch.py train  [HOURS]      # train on the dataset and every finished
                                                  # self-play notebook (GPU)
-    python3 kaggle/launch.py match TEST [BASE] [TC] [SEED]  # a search change by games: TEST vs BASE (its parent), 60+0.6, SPRT (CPU)
+    python3 kaggle/launch.py match TEST [BASE] [TC] [SEED]  # a search change by games: TEST vs BASE (its parent) under CCRL-like conditions, 40/60 (TC 40/900 is CCRL's own), SPRT (CPU)
                                                  # net=KERNEL:FILE plays TEST with a trained network, basenet= the same for BASE,
                                                  # test=Name=Value,... and base=... set UCI options
-    python3 kaggle/launch.py stockfish REF [REF...] [vs sf_18@20+0.2 sf_19:3190@60+0.6]  # 50 games against each Stockfish (CPU); SETS=2212:10 before it for 20
+    python3 kaggle/launch.py stockfish REF [REF...] [vs sf_18@40/60 sf_19:3190@40/60]  # 50 games against each Stockfish (CPU); SETS=2212:10 before it for 20
     python3 kaggle/launch.py speed NAME [net=KERNEL] [depth=N,N] REF[=FILE]...  # how fast versions search on Kaggle's processor (CPU)
     python3 kaggle/launch.py moves NAME SPEC   # versions compared by the moves they pick, judged by a deep search (CPU; kaggle/moves.py)
     python3 kaggle/launch.py movetune NAME PARAMS [REF COUNT NODES JUDGE SEED]  # tune settings by picked moves (CPU; kaggle/movetune.py)
@@ -252,17 +252,17 @@ elif what == "match":
     argv = [a for a in sys.argv if not a.startswith(("net=", "basenet=", "test=", "base="))]
     test = argv[2]
     base = argv[3] if len(argv) > 3 else f"{test}~1"
-    tc = argv[4] if len(argv) > 4 else "60+0.6"
-    # Where in books/varied.txt to start: a repeat of a match needs other openings.
+    tc = argv[4] if len(argv) > 4 else "40/60"
+    # Where in the book to start: a repeat of a match needs other openings.
     seed = int(argv[5]) if len(argv) > 5 else 1
     sha = lambda ref: subprocess.run(["git", "rev-parse", "--short=8", ref], cwd=HERE, check=True,
                                      capture_output=True, text=True).stdout.strip()
     t, b = sha(test), sha(base)
-    slug = f"stardust-match-{t}-{b}-{tc.replace('+', 'p').replace('.', '')}"
+    slug = f"stardust-match-{t}-{b}-{tc.replace('+', 'p').replace('.', '').replace('/', 'in')}"
     if seed != 1:
         slug += f"-s{seed}"
-    # Older matches of the same pair used the built-in book of 50 lines.
-    slug += "-v"
+    # Matches named -v used the lopsided book, 64 MB and a clock with increment.
+    slug += "-ccrl"
     settings = {"TEST": t, "BASE": b, "TC": tc, "SEED": seed}
     kernels = []
     if named:
@@ -278,16 +278,16 @@ elif what == "match":
 elif what == "stockfish":
     args = sys.argv[2:]
     cut = args.index("vs") if "vs" in args else len(args)
-    opponents = args[cut + 1:] or ["sf_19@20+0.2"]
+    opponents = args[cut + 1:] or ["sf_19@40/60"]
     refs = [subprocess.run(["git", "rev-parse", "--short=8", r], cwd=HERE, check=True, capture_output=True,
                            text=True).stdout.strip() for r in args[:cut] or ["origin/main"]]
-    names = [o.split("@")[0].replace("_", "").replace(":", "-") for o in opponents]
+    names = [o.split("@")[0].replace("_", "").replace(":", "-") for o in opponents] + ["ccrl"]
     slug = "-".join(["stardust", "stockfish", *refs, *names])
     settings = {"REFS": " ".join(refs), "OPPONENTS": " ".join(opponents)}
     if "SETS" in os.environ:  # e.g. SETS=2212:10 for 20 games, 10 openings with both colours
         settings["SETS"] = os.environ["SETS"]
     if "OPTIONS" in os.environ:  # one big game at a time: OPTIONS=Threads=4,Hash=8192 SPLIT=1 SETS=2217:1
-        settings.update(OPTIONS=os.environ["OPTIONS"], TABLES=1)
+        settings.update(OPTIONS=os.environ["OPTIONS"])
         slug += "-big"
     if "SPLIT" in os.environ:  # a log in game order for every set, and a name of its own
         settings["SPLIT"] = int(os.environ["SPLIT"])
