@@ -81,7 +81,7 @@ There is also a likely fault in how Nova was trained. Its first layer was copied
 | `v3-tuned` | Newest network, settings moved a full step | −0.0 ± 12.0 |
 | `v3` | Newest network, leaner tree, half a step | +10.8 ± 21.4 |
 | `v3-half` | Newest network, 2.0.0's tree, half a step | +17.7 ± 21.0 |
-| `v3-double`, `v3-lean-double` | The two above with Doubletake | Long games running |
+| `v3-double`, `v3-lean-double` | The two above with Doubletake | Lean against safe at 60+0.6: −11.1 ± 11.3 over 842 games (LLR −2.05 at the time limit): no gain from the lean tree |
 
 ## Website
 

@@ -19,6 +19,7 @@
                                                  # net=KERNEL:FILE plays TEST with a trained network, basenet= the same for BASE,
                                                  # test=Name=Value,... and base=... set UCI options
     python3 kaggle/launch.py stockfish REF [REF...] [vs sf_18@20+0.2 sf_19:3190@60+0.6]  # 50 games against each Stockfish (CPU); SETS=2212:10 before it for 20
+    python3 kaggle/launch.py speed NAME [net=KERNEL] REF[=FILE]...  # how fast versions search on Kaggle's processor (CPU)
     python3 kaggle/launch.py losses REF KERNEL [KERNEL...]  # why games against Stockfish were lost, move by move (CPU)
     python3 kaggle/launch.py status              # what is running
 
@@ -184,6 +185,20 @@ elif what == "slopes":
     push(f"stardust-slopes-{seed}", f"stardust-slopes-{seed}",
          {"cells": [{"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": run}],
           "metadata": book["metadata"], "nbformat": 4, "nbformat_minor": 4}, gpu=False)
+elif what == "speed":
+    # speed NAME [net=KERNEL] REF[=FILE]...: how fast versions search on Kaggle's processor (kaggle/speed.py).
+    # The files are networks in KERNEL's output; without one a version uses its own.
+    name, rest = sys.argv[2], sys.argv[3:]
+    kernel = next((a[4:] for a in rest if a.startswith("net=")), "")
+    sides = [a.replace("=", f"=/kaggle/input/{kernel}/") for a in rest if not a.startswith("net=")]
+    code = open(os.path.join(HERE, "speed.py")).read()
+    run = [f"open('/kaggle/working/speed.py', 'w').write({code!r})\n",
+           "!curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -q\n",
+           f"!PATH=$HOME/.cargo/bin:$PATH python3 -u /kaggle/working/speed.py {' '.join(sides)} 2>&1 | tee /kaggle/working/speed.txt"]
+    push(f"stardust-speed-{name}", f"stardust-speed-{name}",
+         {"cells": [{"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": "".join(run)}],
+          "metadata": notebook("tune.ipynb", {})["metadata"], "nbformat": 4, "nbformat_minor": 4},
+         gpu=False, kernels=[f"{USER}/{kernel}"] if kernel else [])
 elif what == "tune":
     # tune [KERNEL]: tune for the network in that notebook's output (nova-1024.nnue or v3-1024.nnue,
     # e.g. stardust-v3-train-2)
