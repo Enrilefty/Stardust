@@ -129,6 +129,16 @@ Share of cuts that were wrong, by plies left:
 | 16 | 155 | 322 (×2.08) | 135 (×0.87) |
 | 18 | 346 | 629 (×1.82) | 254 (×0.73) |
 
+28 December, with the whole v3 network and two more rules (one ply less after a null move that almost holds, and where the stored search is much shallower). Same positions and settings, margins ±13 to 19%:
+
+| Depth | Stockfish 19 | Before the two rules | With them |
+|---|---:|---:|---:|
+| 10 | 8 | 15 (×1.85) | 12 (×1.54) |
+| 12 | 22 | 36 (×1.64) | 29 (×1.31) |
+| 14 | 59 | 73 (×1.24) | 56 (×0.95) |
+| 16 | 155 | 136 (×0.88) | 99 (×0.64) |
+| 18 | 346 | 235 (×0.68) | 175 (×0.51) |
+
 Where the positions went before, at depth 12: quiet moves with 1 to 4 plies left 47%, moves out of check 13%, captures in quiescence 12%. The tuned settings let 2.6 times as many quiet moves through as the hand-written count.
 
 Work to depth 14 of single rules on top of the early return and early repetition (100 positions): no check extension ×0.74 ± 11%; count of quiet moves ×0.4: 1.00; futility margin ×0.6: 1.04; reverse futility margin ×0.6: 0.96; razoring ×0.5: 0.98; exchange margin ×0.5: 1.05; history limit ×0.4: 1.01; capture margin ×0.33: 1.02; escapes from check limited: 1.00 to 1.04 (each ± 6 to 8%).
@@ -146,6 +156,39 @@ Moves at equal positions (100,000 a move, 1,500 positions, against the old tree;
 The capture and check rules saved nothing measurable (×0.84 against ×0.83 at depth 18) and are left out. **This test finds no gain in the moves from the extra depth**, only no clear loss.
 
 Also measured, not used: reply look-ahead as an ordering term (×0.98 ± 4%), a bonus for safe checks (×1.00 ± 5%), history split by attacked squares (×0.94 ± 6%), a bonus for leaving attacked squares (×1.03 ± 6%), and credit from the change in score, which gave a smaller tree and lost its first games (40 games at about −50, 20 at −89 ± 58, 100,000 positions a move; stopped).
+
+## Thirteen ideas from the second reading (28 December)
+
+Our own versions of the ideas in section 8 of [COMPETITIVE-ANALYSIS.md](COMPETITIVE-ANALYSIS.md), on branch `search-lab-2` (option `Try`). Work to depth 15 against main, 200 positions; below 1 is less.
+
+| Idea | Work |
+|---|---:|
+| One ply less after a null move within 30 / 80 centipawns of beta | ×0.91 ± 5% / **×0.85 ± 5%** |
+| One ply less where the stored search is 4 plies shallower | ×0.98 ± 5% |
+| Stored results must fit the kind of node | ×1.08 ± 5% |
+| First move reduced at expected cut nodes without a remembered move | ×0.99 ± 5% |
+| ProbCut shallower the more the capture wins | ×1.02 ± 5% |
+| No null move when a stored result says it fails | ×1.00 |
+| Razoring at any depth, two settings | ×1.01, ×0.97 ± 5% |
+| A rising score counts only if nothing hangs | ×1.06 ± 5% |
+| A stored score one ply short counts if far beyond the bound, two settings | ×1.03, ×1.00 |
+| Captures in quiescence must win back what is missing | ×1.02 |
+| A refutation by several moves teaches the corrections | ×1.02 |
+
+At depth 17 (120 positions) the null-move rule at 80 centipawns needs ×0.75 ± 7%, and ×0.74 ± 7% together with the stored-search rule.
+
+Moves at 100,000 positions a move, 8,000 positions, judged at 1,000,000 (network before the fix of 28 December):
+
+| Version | Depth reached | Moves |
+|---|---:|---:|
+| Main before | 14.86 | |
+| Null move within 40 | 15.33 | +0.29 ± 0.91 |
+| Within 80 | 15.50 | −0.16 ± 0.91 |
+| Within 150 | 15.62 | −0.35 ± 0.87 |
+| Within 80, stored results must fit | 15.51 | +0.06 ± 0.91 |
+| **Within 80, stored search 4 plies shallower: now in main** | **15.78** | **+0.17 ± 0.92** |
+
+None picks measurably better or worse moves. The last one was chosen because it gets deepest.
 
 ## Speeding up the network update (28 December, no gain)
 
