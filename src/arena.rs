@@ -372,6 +372,16 @@ fn pgn(
 
 /// Paired games between two programs until SPRT decides or pairs run out.
 pub fn versus(a: &Spec, b: &Spec, o: &VersusOptions) -> Result<Tally, String> {
+    // With fixed nodes an opening always gives the same game, so repeats would only make
+    // the error margin look smaller than it is.
+    let openings = o.book.as_ref().map_or(crate::selfplay::book_len(), Vec::len);
+    if matches!(o.limit, Limit::Nodes(_)) && o.pairs > openings {
+        return Err(format!(
+            "{} pairs but only {openings} openings: with fixed nodes the rest would repeat games \
+             (use --book books/varied.txt)",
+            o.pairs
+        ));
+    }
     let (next, done) = (AtomicUsize::new(0), AtomicBool::new(false));
     let tally = Mutex::new(Tally::default());
     std::thread::scope(|scope| {

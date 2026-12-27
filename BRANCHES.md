@@ -27,8 +27,8 @@ There is also a likely fault in how Nova was trained. Its first layer was copied
 | `basic-v3` | 10.8 paid hours on 2.0 billion positions | +7.1 ± 11.8 |
 | `threats`, `v3t-r2`, `threats-fast` | Extra inputs for pieces under attack; the last makes them cheaper | −11.6 ± 9.5 at 14% slower; later 10% slower, not replayed |
 | `prune-896`, `prune-768` | The least important neurons removed | −23.0 ± 12.9 and −8.9 ± 9.9: every neuron earns its cost |
-| `doubletake` | A quick look everywhere, a deeper look where unsure | +33.4 ± 19.1 at equal positions a move; about 27% slower; long games running |
-| `mentor` | A transformer asked at a few positions | Best error of all; no games yet with the trained network |
+| `doubletake` | A quick look everywhere, a deeper look where unsure | **−20.0 ± 12.1** against Basic at 60+0.6, SPRT failed; about 27% slower |
+| `mentor` | A transformer asked at a few positions | Best error of all, but **−45.5 ± 17.8** against Basic at 60+0.6, SPRT failed |
 | `lab` | The trainers and paid-machine scripts | Working branch |
 | `deep-net` | Trainer for two or three hidden layers | Running |
 
@@ -91,5 +91,5 @@ There is also a likely fault in how Nova was trained. Its first layer was copied
 
 - **Refit the search after every new network.** Limits written in centipawns silently go wrong when a network's scores shrink. This gave more than any new rule, and `mat-scale` shows the same thing in reverse.
 - **Doubt as a signal.** Our network predicts its own error, and Doubletake turns that into deciding where to think harder.
-- **Fast or fixed-count games mislead.** `trim-3` and the full tuning step looked good in one kind of test and failed in another. Only long games decide.
+- **Fast or fixed-count games mislead.** The full tuning step looked good in one kind of test and failed in another. Matches at a fixed number of positions also repeat their games unless they use the varied book. Only long games decide.
 - **Replaying matters.** `tt-pv` went from +6.5 to −16.9, and `lmr-captures` from +6.0 to −8.0.

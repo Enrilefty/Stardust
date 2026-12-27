@@ -4,6 +4,10 @@ What changed in the engine, newest first. Elo is from matches at 60 s + 0.6 s ag
 
 ## After 2.0.0
 
+### 2026-12-27
+
+- `versus` refuses a match at a fixed number of positions a move with more pairs than openings, because the extra games would be exact copies and make the result look surer than it is. Test tool only; the engine plays the same.
+
 ### 2026-12-26
 
 - With several threads, the position count and speed shown during a search now include every thread. Before, only the main thread was counted, so the display was too low. The other threads were always working. Same moves with one thread.
