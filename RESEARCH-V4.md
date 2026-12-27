@@ -281,3 +281,22 @@ Three middlegames, 150,000 positions each, best of eight, cycles counted by the 
 **Prior work.** The documentation of Stockfish's trainer, its feature-transformer code, the multi-layer example of the bullet trainer and the Chess Programming Wiki all describe products within a side followed by putting the sides next to each other; none has a product across them. Multiplying two views of the same input is old in general (bilinear and factorisation models). Not finding it in these places does not prove that no engine has tried it.
 
 **Not known yet: whether it plays better.** The first runs, 0.6 million positions, are far too small to judge. `shapes-6` trains clash half 768, clash all 768, clash all 512 and a 768 with king buckets on the same 400 million positions as `shapes-5`, which has the ordinary 768 and 512. The error inside the search and then games decide.
+
+### Against Stockfish 19: size and speed
+
+Stockfish 19 as installed by Homebrew, one thread, Apple M2, four positions of 200,000 nodes, best of six, start-up cost taken off (`scripts/speed-against-stockfish.py`).
+
+| | Network in memory | Cycles a node | Against Stockfish |
+|---|---:|---:|---:|
+| Stockfish 19 (1024 → 32 → 32 → 1) | 109 MB | 6,343 | 1.0x |
+| Stardust, ordinary 768 (the same work as clash half 768) | 1.5 MB on disk | 1,783 | 3.6x faster |
+| Stardust, clash all 512 | 1.1 MB on disk | 1,763 | 3.6x faster |
+
+Two cautions. This is the whole search, not the network alone, and the engines do not count nodes in the same way or do the same work at each. And more nodes a second is not more strength: Stockfish prunes better and its network judges better.
+
+### Checks before money is spent
+
+1. Clash half 768 against the ordinary 768 on the same 400 million positions, from two random starts each. The difference must be larger than between two starts.
+2. The same with a tenth of the positions from inside the search.
+3. Clash half 768 with 32 neurons in the first hidden layer instead of 16; and an ordinary 768 with king buckets.
+4. Error inside the search, then 400 games of the best against today's network and the ordinary 768.
