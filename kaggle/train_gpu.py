@@ -1161,6 +1161,7 @@ def main():
                          "each epoch samples --epoch-positions from every shard finished so far")
     ap.add_argument("--extra", default="",
                     help="more .bin files (commas), repeated so that they are --extra-share of what --watch trains on")
+    ap.add_argument("--extra-watch", default="", help="with --extra: files matching this pattern join it at every epoch, as they arrive")
     ap.add_argument("--test", default="", help="a .bin file to measure the held-out loss on, instead of the first shard's start")
     ap.add_argument("--extra-share", type=float, default=0.25)
     ap.add_argument("--epoch-positions", type=int, default=100_000_000)
@@ -1207,7 +1208,7 @@ def main():
         held = 0  # nothing of the shards is held out
         test = torch.from_numpy(np.fromfile(args.test, dtype=np.uint8).reshape(-1, RECORD)[:HELD_OUT]).to(dev)
     parts[0] = parts[0][held:]
-    extra, extra_test = [], None
+    extra, extra_test, extra_seen = [], None, set()
     if args.extra:
         if not args.watch or not 0 < args.extra_share < 1:
             raise SystemExit("--extra needs --watch, and a share between 0 and 1")
@@ -1234,6 +1235,12 @@ def main():
             count = sum(len(p) for p in maps.values())
             print(f"{len(maps)} shards, {count:,} positions so far", flush=True)
             order = torch.randperm(len(chunks))[: max(1, args.epoch_positions // STREAM_CHUNK)].tolist()
+            for path in sorted(glob.glob(args.extra_watch)) if args.extra_watch else []:
+                if path not in extra_seen:
+                    extra_seen.add(path)
+                    fresh = load([path], True)[0]
+                    extra.extend((fresh, i) for i in range(0, len(fresh), STREAM_CHUNK))
+                    print(f"extra: {len(fresh):,} more positions from {os.path.basename(path)}", flush=True)
             if extra:
                 more = max(1, round(len(order) * args.extra_share / (1 - args.extra_share)))
                 order += (len(chunks) + torch.randint(len(extra), (more,))).tolist()
