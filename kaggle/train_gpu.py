@@ -264,8 +264,7 @@ class Nova(torch.nn.Module):
         if levels:
             if max(kings):
                 raise SystemExit("--levels needs --kings flat")
-            self.step = torch.nn.Parameter(torch.full((hidden,), max(0.1 / levels, 1 / QA)), requires_grad=False)  # each neuron's own step, see fit_steps
-            self.fit_steps()
+            self.step = torch.nn.Parameter(torch.full((hidden,), max(0.1 / levels, 1 / QA)))  # each neuron's own step
         nb, l2, l3 = NOVA_BUCKETS, NOVA_L2, NOVA_L3
         r = lambda *n: torch.nn.Parameter((torch.rand(*n) - 0.5) * 2 / math.sqrt(n[-1]))
         self.w2, self.b2 = r(nb, l2, self.products), torch.nn.Parameter(torch.full((nb, l2), START))
@@ -293,26 +292,12 @@ class Nova(torch.nn.Module):
         """The first layer in whole steps, weights and biases. A neuron then only counts: at most 32
         pieces of at most `levels` each, so 1 (three values) or 3 (three bits) cannot overflow a byte."""
         most = 127 - 32 * self.levels if self.levels <= 3 else 32767 - 32 * self.levels  # what the pieces leave for the bias
-        a = self.stored_step()[1]
-        # Straight through, also beyond the most a weight can be: such a weight still learns, and can come back.
-        near = lambda x, most: x + (torch.round(x / a).clamp(-most, most) * a - x).detach()
-        return near(Net.merged(self), self.levels), near(self.fb, most)
-
-    def fit_steps(self):
-        """Gives each neuron the step that loses least of its weights. Learning the step by its gradient
-        failed: after a billion positions 27% of 10,240 neurons were stuck at the smallest step, and half
-        of all weights lay beyond the most they could be, where they no longer learned."""
-        with torch.no_grad():
-            w = Net.merged(self)
-            if self.pool > 1:
-                sizes = [2.0**k / NOVA_QP for k in range(7)]
-            else:
-                sizes = [k / QA for k in sorted({round(2 ** (i / 3)) for i in range(22)})]
-            lost = torch.stack([((torch.round(w / a).clamp(-self.levels, self.levels) * a - w) ** 2).sum(0) for a in sizes])
-            now = (((torch.round(w / self.step).clamp(-self.levels, self.levels) * self.step) - w) ** 2).sum(0)
-            best, which = lost.min(0)
-            # Only when clearly better, so that a neuron does not flip between two steps.
-            self.step[:] = torch.where(best < 0.95 * now, torch.tensor(sizes, device=w.device)[which], self.step)
+        whole = lambda x: x + (torch.round(x) - x).detach()
+        if self.pool > 1:  # a power of two in 127ths: the engine shifts instead of multiplying
+            a = torch.exp2(whole(torch.log2(self.step.clamp_min(1e-4) * NOVA_QP).clamp(0, 6))) / NOVA_QP
+        else:  # the step as the engine stores it, one byte
+            a = whole((self.step * QA).clamp(1, 255)) / QA
+        return a * whole((Net.merged(self) / a).clamp(-self.levels, self.levels)), a * whole((self.fb / a).clamp(-most, most))
 
     def stored(self, w):
         """Later layers' weights as the engine keeps them, whole 64ths, so that rounding them costs nothing at the end."""
@@ -1443,8 +1428,6 @@ def main():
                     for p in net.parameters():
                         p.clamp_(-LIMIT, LIMIT)
             net.zero_padding()
-            if getattr(net, "levels", 0) and steps % 100 == 0:
-                net.fit_steps()
             if ema is not None:
                 with torch.no_grad():
                     torch._foreach_lerp_(ema, [p.detach() for p in params], 1 - args.ema)
