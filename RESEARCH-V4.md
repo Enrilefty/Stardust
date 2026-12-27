@@ -369,4 +369,17 @@ What these numbers do not say:
 
 **Two results against earlier ideas**, 400 million positions each, one start each: products across the sides do not lower the held-out error at 768 neurons (0.00245 against 0.00243 without them); 1,024, 768 and 512 neurons reach 0.00239, 0.00243 and 0.00248. Width pays; the clash needs longer training before a verdict.
 
-**Next runs** (`kaggle/shapes.ipynb`): `count-10k`, `count-10k-ternary`, `count-4k`, `count-2k`, `count-8k`, `count-4k-ternary`.
+**What each choice costs**, measured locally in one session, pooled counting networks, cycles a node (best of five; Stockfish 19 took 6,739 here and 6,153 to 6,915 across sessions, so differences under 10% between sessions mean little). Networks with fewer than four blocks score differently, so their trees differ too.
+
+| Hidden neurons, blocks | 4,096 | 8,192 | 10,240 |
+|---|---:|---:|---:|
+| 32, none | 3,383 | 5,480 | 6,501 |
+| 32, 2 blocks | 3,287 | 5,642 | 6,614 |
+| **32, 4 blocks** | 3,413 | 5,810 | 6,770 |
+| 32, 8 blocks | 4,203 | 6,308 | 7,341 |
+| 64 in four panels, 4 blocks | 4,202 | 6,354 | 7,278 |
+| 64 in two panels, 4 blocks | 4,290 | 7,294 | 8,518 |
+
+Depth is nearly free in a wide network: at 10,240 neurons four blocks, eight layers, cost 4%.
+
+**Next runs**: `count-10k` and `count-4k`, three bits each. Speed is only measured locally.
