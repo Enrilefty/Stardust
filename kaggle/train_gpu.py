@@ -257,6 +257,10 @@ class Nova(torch.nn.Module):
             a = whole((self.step * QA).clamp(1, 255)) / QA
         return a * whole((Net.merged(self) / a).clamp(-self.levels, self.levels)), a * whole((self.fb / a).clamp(-most, most))
 
+    def stored(self, w):
+        """Later layers' weights as the engine keeps them, whole 64ths, so that rounding them costs nothing at the end."""
+        return w + (torch.round(w * QB) / QB - w).detach() if self.levels else w
+
     def stored_step(self):
         """What the engine keeps of each neuron's step, a shift or a number of 255ths, and the step itself."""
         if self.pool > 1:
@@ -308,7 +312,7 @@ class Nova(torch.nn.Module):
         act = act + (torch.floor(act * NOVA_QP + 1e-3) / NOVA_QP - act).detach()
         n = len(bucket)
         # [panel][position][bucket x neurons], then back to all the neurons of a bucket
-        w2 = self.w2.unflatten(1, (self.panels, -1)).transpose(0, 1).flatten(1, 2)
+        w2 = self.stored(self.w2).unflatten(1, (self.panels, -1)).transpose(0, 1).flatten(1, 2)
         y = torch.bmm(act.transpose(0, 1), w2.transpose(1, 2)).unflatten(2, (NOVA_BUCKETS, -1)).permute(1, 2, 0, 3).flatten(2)
         y = y[torch.arange(n, device=y.device), bucket] + self.b2[bucket]
         c = clip(y)
@@ -319,10 +323,11 @@ class Nova(torch.nn.Module):
             z = clip(torch.bmm(self.w5[bucket], z.unsqueeze(2)).squeeze(2) + self.b5[bucket])
         self.values = c.detach(), z.detach()
         self.awake = self.awake[0], awake(z, bucket)
+        wu, wv = (self.stored(self.wu), self.stored(self.wv)) if self.blocks else (None, None)
         for i in range(self.blocks):
             q = z + (torch.floor(z.clamp(0, 1) * NOVA_QP) / NOVA_QP - z).detach()  # what the engine multiplies
-            g = clip(torch.bmm(self.wu[i][bucket], q.unsqueeze(2)).squeeze(2) + self.bu[i][bucket])
-            z = clip(z + g * (torch.bmm(self.wv[i][bucket], q.unsqueeze(2)).squeeze(2) + self.bv[i][bucket]))
+            g = clip(torch.bmm(wu[i][bucket], q.unsqueeze(2)).squeeze(2) + self.bu[i][bucket])
+            z = clip(z + g * (torch.bmm(wv[i][bucket], q.unsqueeze(2)).squeeze(2) + self.bv[i][bucket]))
         out = torch.bmm(self.w4[bucket], torch.cat([z, d], 1).unsqueeze(2)).squeeze(2) + self.b4[bucket]
         self.busy = (act > 0).float().mean().detach()  # share of L2's inputs the engine must visit
         return out[:, 0], out[:, 1]

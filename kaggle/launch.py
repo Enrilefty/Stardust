@@ -166,6 +166,9 @@ elif what == "rehearse-v4":
     gpu = "gpu" in sys.argv
     run = "!curl -sSfL https://raw.githubusercontent.com/farilyaz/Stardust/v4/scripts/rehearse-v4.sh -o /tmp/r.sh; "
     run += "KEEP=16 BATCH=16384 EPOCH=50000000 CHECK_EPOCH=20000000 bash /tmp/r.sh" if gpu else "bash /tmp/r.sh"
+    if "10k" in sys.argv:  # the $5 test: a deep 10,240-neuron network, then two more on the same positions
+        run = run.replace("bash /tmp/r.sh", "HIDDEN=10240 LEVELS=3 PANELS=2 POOL=4 BLOCKS=8 KEEP=64 BATCH=4096 EPOCHS=2 EPOCH=1000000 CHECK_EPOCH=1500000 "
+              "ALSO='four --arch nova --kings flat --clash 2 --hidden 4096 --l2 32 --blocks 8 --levels 3 --panels 2 --pool 4; today --arch v3 --hidden 1024' bash /tmp/r.sh")
     slug = "stardust-rehearse-v4" + ("-gpu" if gpu else "")
     push(slug, slug, {"cells": [{"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": run}],
                       "metadata": notebook("visited.ipynb", {})["metadata"], "nbformat": 4, "nbformat_minor": 4}, gpu=gpu)

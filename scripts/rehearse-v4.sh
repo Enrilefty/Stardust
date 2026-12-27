@@ -9,7 +9,7 @@ curl -sSfL https://raw.githubusercontent.com/farilyaz/Stardust/v4/scripts/train-
 cd /tmp
 WORK=/tmp/v4 KEEP=${KEEP:-64} HOURS=${HOURS:-0.4} EPOCH=${EPOCH:-3000000} CHECK_EPOCH=${CHECK_EPOCH:-3000000} BATCH=${BATCH:-4096} bash /tmp/t.sh
 for i in $(seq 1 180); do [ -e /tmp/v4/data-ready ] && break; sleep 30; done; ls /tmp/v4/raw
-WORK=/tmp/v4 HOURS=0.4 EPOCH=${EPOCH:-3000000} BATCH=${BATCH:-4096} bash /tmp/t.sh  # must find everything done
+WORK=/tmp/v4 HOURS=${HOURS:-0.4} EPOCH=${EPOCH:-3000000} BATCH=${BATCH:-4096} bash /tmp/t.sh  # must find everything done
 two=/tmp/v4-limit  # $1 a minute: a training of hours must end at the limit, and the machine must stop itself
 mkdir -p $two/bin $two/checks; ln -s /tmp/v4/shards $two/shards; ln -s /tmp/v4/Stardust $two/Stardust
 cp /tmp/v4/checks/test.bin $two/checks/; touch $two/data-ready $two/checks/passed; echo 2 > $two/hours

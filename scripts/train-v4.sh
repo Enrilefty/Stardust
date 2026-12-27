@@ -31,6 +31,8 @@ BATCH=${BATCH:-16384}
 EPOCH=${EPOCH:-250000000}          # between two measurements
 HOURS=${HOURS:-100}                # at most; the money decides
 BRANCH=${BRANCH:-v4}
+EPOCHS=${EPOCHS:-0}                # this many epochs of EPOCH positions instead of as long as the money lasts
+ALSO=${ALSO:-}                     # with EPOCHS, more networks afterwards on the same positions: "NAME OPTIONS; NAME OPTIONS"
 mkdir -p "$WORK/out" "$WORK/shards" "$WORK/raw" "$WORK/logs" "$WORK/checks" && cd "$WORK" || exit 1
 say() { echo "$(date -u +%H:%M) $*" | tee -a "$WORK/result.txt"; }
 exec 9> "$WORK/lock"
@@ -76,10 +78,13 @@ shards=("$WORK"/shards/*.bin)
 [ -e "${shards[0]}" ] || stop "no data after an hour; see $WORK/logs"
 say "${#shards[@]} shards ready"
 
-train() { # out file, trainer options
+trainer() { # out file, trainer options
   local out=$1; shift
-  OMP_NUM_THREADS=4 python3 kaggle/train_gpu.py --arch nova --hidden "$HIDDEN" --kings "$KINGS" --clash "$CLASH" --l2 "$L2" --blocks "$BLOCKS" --levels "$LEVELS" --panels "$PANELS" --pool "$POOL" --lr "$LR" --batch "$BATCH" \
-    --watch "$WORK/shards/*.bin" --patience 100000 --out "$out" "$@" >> "$out.log" 2>&1
+  OMP_NUM_THREADS=4 python3 kaggle/train_gpu.py --lr "$LR" --batch "$BATCH" --watch "$WORK/shards/*.bin" --patience 100000 --out "$out" "$@" >> "$out.log" 2>&1
+}
+train() { # the same, for the network of the settings above
+  local out=$1; shift
+  trainer "$out" --arch nova --hidden "$HIDDEN" --kings "$KINGS" --clash "$CLASH" --l2 "$L2" --blocks "$BLOCKS" --levels "$LEVELS" --panels "$PANELS" --pool "$POOL" "$@"
 }
 if [ ! -e "$WORK/checks/passed" ]; then
   c=$WORK/checks/try.nnue
@@ -101,7 +106,8 @@ say "about \$$(spent) spent so far; training for $HOURS h"
   say "data: $(tail -1 "$WORK/logs/convert.txt" 2>/dev/null)"
   # Too little data is not what was paid for: end the training, and with it the machine.
   [ -e "$WORK/data-ready" ] || { touch "$WORK/data-failed"; pkill -f kaggle/train_gpu.py; } ) 9>&- &
-train "$WORK/out/v4.nnue" --hours "$HOURS" --epoch-positions "$EPOCH"; code=$?
+if [ "$EPOCHS" -gt 0 ]; then length=(--epochs "$EPOCHS"); else length=(--hours "$HOURS"); fi
+train "$WORK/out/v4.nnue" "${length[@]}" --epoch-positions "$EPOCH"; code=$?
 kill $snaps 2>/dev/null
 over
 [ -e "$WORK/data-failed" ] && stop "too little data: $(tail -1 "$WORK/logs/convert.txt")"
@@ -109,6 +115,16 @@ over
 python3 scripts/verify_net.py target/release/stardust "$WORK/out/v4.nnue" scripts/visited-sample.txt "$WORK/checks/test.bin" \
   > "$WORK/out/verify.txt" 2>&1
 say "v4: $(grep '^epoch.*best so far' "$WORK/out/v4.nnue.log" | tail -1); $(tail -1 "$WORK/out/verify.txt")"
+if [ "$EPOCHS" -gt 0 ]; then
+  while read -r name options; do
+    [ -n "$name" ] || continue
+    over
+    trainer "$WORK/out/$name.nnue" $options "${length[@]}" --epoch-positions "$EPOCH" < /dev/null \
+      || say "$name failed: $(tail -1 "$WORK/out/$name.nnue.log")"
+    over
+    say "$name: $(grep '^epoch.*best so far' "$WORK/out/$name.nnue.log" | tail -1)"
+  done < <(tr ';' '\n' <<< "$ALSO")
+fi
 finish "all done"
 }
 main < /dev/null
