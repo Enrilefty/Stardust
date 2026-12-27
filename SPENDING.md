@@ -37,7 +37,7 @@ The card and its disk cost $0.36 an hour. The split is worked out from the hours
 
 One RTX 4090 at $0.34 an hour with 140 GB of disk, about $0.36 together. Three networks train on the same data, about 1 billion Leela positions from two months, each for 1 billion positions, so that their errors can be compared:
 
-1. 10,240 neurons a side with weights of three bits, two hidden layers and 16 more in gated blocks (RESEARCH-V4.md, branch `v4`);
+1. 10,240 neurons a side with weights of three bits, read in 8 groups, narrowing to 128, 64 and 32 neurons, with 12 gated layers at 64 and 12 more at 32: 27 hidden layers after the first (branch `v4`);
 2. the same with 4,096 neurons;
 3. today's design: 1,024 neurons, no hidden layers.
 
@@ -45,7 +45,7 @@ How long this takes is not known: nobody has timed the 10,240-neuron training on
 
 What it decides: whether 10,240 or 4,096 neurons earn a longer training. They must reach a clearly lower error than today's design here, and then win games at equal time. Lower error alone is not success.
 
-Tested before paying: all three trainings and the engine check, tiny, on the author's computer; the data and spending-limit parts of the script in free rehearsals with an earlier, smaller network. The whole script with this network was not rehearsed on a graphics card. The author chose to start directly.
+Tested before paying: all three trainings and the engine check, tiny, on the author's computer; the data and spending-limit parts of the script in free rehearsals with an earlier, smaller network. The whole script with this network was not rehearsed on a graphics card. The author chose to start directly. The narrowing layers were tested with 2,048 neurons, not 10,240. On the author's computer the 10,240-neuron network ran at about 0.6 times Stockfish's speed, measured while the computer was busy.
 
 ## Plan for the first paid run
 
