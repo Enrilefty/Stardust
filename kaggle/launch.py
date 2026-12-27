@@ -19,7 +19,7 @@
                                                  # net=KERNEL:FILE plays TEST with a trained network, basenet= the same for BASE,
                                                  # test=Name=Value,... and base=... set UCI options
     python3 kaggle/launch.py stockfish REF [REF...] [vs sf_18@20+0.2 sf_19:3190@60+0.6]  # 50 games against each Stockfish (CPU); SETS=2212:10 before it for 20
-    python3 kaggle/launch.py speed NAME [net=KERNEL] REF[=FILE]...  # how fast versions search on Kaggle's processor (CPU)
+    python3 kaggle/launch.py speed NAME [net=KERNEL] [depth=N,N] REF[=FILE]...  # how fast versions search on Kaggle's processor (CPU)
     python3 kaggle/launch.py moves NAME SPEC   # versions compared by the moves they pick, judged by a deep search (CPU; kaggle/moves.py)
     python3 kaggle/launch.py movetune NAME PARAMS [REF COUNT NODES JUDGE SEED]  # tune settings by picked moves (CPU; kaggle/movetune.py)
     python3 kaggle/launch.py losses REF KERNEL [KERNEL...]  # why games against Stockfish were lost, move by move (CPU)
@@ -188,11 +188,11 @@ elif what == "slopes":
          {"cells": [{"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": run}],
           "metadata": book["metadata"], "nbformat": 4, "nbformat_minor": 4}, gpu=False)
 elif what == "speed":
-    # speed NAME [net=KERNEL] REF[=FILE]...: how fast versions search on Kaggle's processor (kaggle/speed.py).
+    # speed NAME [net=KERNEL] [depth=N,N] REF[=FILE]...: how fast versions search on Kaggle's processor (kaggle/speed.py).
     # The files are networks in KERNEL's output; without one a version uses its own.
     name, rest = sys.argv[2], sys.argv[3:]
     kernel = next((a[4:] for a in rest if a.startswith("net=")), "")
-    sides = [a.replace("=", f"=/kaggle/input/{kernel}/") for a in rest if not a.startswith("net=")]
+    sides = [a if a.startswith("depth=") else a.replace("=", f"=/kaggle/input/{kernel}/") for a in rest if not a.startswith("net=")]
     code = open(os.path.join(HERE, "speed.py")).read()
     run = [f"open('/kaggle/working/speed.py', 'w').write({code!r})\n",
            "!curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -q\n",
