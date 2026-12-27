@@ -21,6 +21,7 @@
     python3 kaggle/launch.py stockfish REF [REF...] [vs sf_18@20+0.2 sf_19:3190@60+0.6]  # 50 games against each Stockfish (CPU); SETS=2212:10 before it for 20
     python3 kaggle/launch.py speed NAME [net=KERNEL] REF[=FILE]...  # how fast versions search on Kaggle's processor (CPU)
     python3 kaggle/launch.py moves NAME SPEC   # versions compared by the moves they pick, judged by a deep search (CPU; kaggle/moves.py)
+    python3 kaggle/launch.py movetune NAME PARAMS [REF COUNT NODES JUDGE SEED]  # tune settings by picked moves (CPU; kaggle/movetune.py)
     python3 kaggle/launch.py losses REF KERNEL [KERNEL...]  # why games against Stockfish were lost, move by move (CPU)
     python3 kaggle/launch.py status              # what is running
 
@@ -207,6 +208,17 @@ elif what == "moves":
            "!curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -q\n",
            "!cd /tmp && PATH=$HOME/.cargo/bin:$PATH python3 -u moves.py spec.txt 11 2>&1\n"]
     push(f"stardust-moves-{name}", f"stardust-moves-{name}",
+         {"cells": [{"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": "".join(run)}],
+          "metadata": notebook("tune.ipynb", {})["metadata"], "nbformat": 4, "nbformat_minor": 4}, gpu=False)
+elif what == "movetune":
+    name, spec = sys.argv[2], open(sys.argv[3]).read()
+    given = sys.argv[4:]
+    rest = " ".join(given + ["search-lab", "20000", "50000", "600000", "2"][len(given):])
+    code = open(os.path.join(HERE, "movetune.py")).read()
+    run = [f"open('/tmp/movetune.py', 'w').write({code!r})\n", f"open('/tmp/params.txt', 'w').write({spec!r})\n",
+           "!curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -q\n",
+           f"!cd /tmp && PATH=$HOME/.cargo/bin:$PATH python3 -u movetune.py params.txt {rest} 11 2>&1\n"]
+    push(f"stardust-movetune-{name}", f"stardust-movetune-{name}",
          {"cells": [{"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": "".join(run)}],
           "metadata": notebook("tune.ipynb", {})["metadata"], "nbformat": 4, "nbformat_minor": 4}, gpu=False)
 elif what == "tune":
