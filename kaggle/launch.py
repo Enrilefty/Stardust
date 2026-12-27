@@ -154,7 +154,9 @@ elif what == "shapes":
     r = int(sys.argv[2]) if len(sys.argv) > 2 else 1
     check_quota(8)
     push(f"stardust-shapes-{r}", f"stardust-shapes-{r}",
-         notebook("shapes.ipynb", {"SHAPES": sys.argv[3:]} if len(sys.argv) > 3 else {}), gpu=True)
+         notebook("shapes.ipynb", {"SHAPES": sys.argv[3:]} if len(sys.argv) > 3 else {}), gpu=True,
+         # NAME+visited trains NAME with a tenth of its positions from inside the search.
+         kernels=mine("stardust-visited-") if any(x.endswith("+visited") for x in sys.argv[3:]) else ())
 elif what == "visited":
     for seed in sys.argv[2:]:
         push(f"stardust-visited-{seed}", f"stardust-visited-{seed}",
