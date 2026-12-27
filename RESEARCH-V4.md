@@ -331,3 +331,42 @@ First runs, 256 neurons, 1.8 million positions, far too few to judge: held-out e
 The byte accumulator is not in the engine yet; these figures use 16-bit sums. Deep 2,048 takes three times the time of today's network, so it must judge much better to win games on a clock.
 
 **Test.** `shapes-6`: clash half 768, clash all 512, 768 with king buckets, and clash half 768 with 32 neurons in the first hidden layer. `shapes-7`: deep 1,024, the same without blocks, deep 2,048, deep 2,048 with three bits. `shapes-8`: deep 2,048 with three values, clash half 1,024, deep 1,024 without products across the sides, deep 1,024 from a second start. 400 million positions each.
+
+## Ten thousand neurons that only count (27 December)
+
+How large can the first layer be at Stockfish's speed? The byte accumulator is now in the engine (`SDNNUE11`), with three more changes that make width cheap:
+
+1. **Counts.** Weights are whole steps from −3 to 3, or −1 to 1. The sums fit in a byte (at most 127), so an update is additions and subtractions of bytes.
+2. **Shifts.** Each neuron's step is a power of two. Its value is the count shifted left, not multiplied. Multiplying the steps had been the largest cost at this width.
+3. **Pooled products.** Four neighbouring products are added up into one input of the next layer: one instruction for sixteen products, and a quarter of the weights after it. Sums of products of learned projections are known from joining images and questions ([Yu and others](https://arxiv.org/abs/1708.01471), factorized bilinear pooling). We have not seen them in a chess network, after a short search.
+4. **Panels.** The first layer can be cut into slices, each read by its own 16 hidden neurons.
+
+All these networks contain the same small network, padded to size (`scripts/widen.py`), so all search the same tree and only the cost differs. Cycles a node for the whole search on an M2, best of four runs, two hidden layers of 32 and four gated blocks:
+
+| Neurons a side | Cycles a node | Against Stockfish 19 | File |
+|---|---:|---:|---:|
+| today's 1,024, no hidden layers | 1,474 | 4.2x faster | |
+| 2,048 | 2,777 | 2.2x | 2.1 MB |
+| 4,096 | 4,005 | 1.54x | 4.0 MB |
+| 4,096, two panels | 3,584 | 1.72x | |
+| 8,192 | 6,795 | 0.91x | 7.7 MB |
+| 8,192, two panels | 5,637 | 1.09x | |
+| 10,240 | 7,914 | 0.78x | 9.5 MB |
+| **10,240, two panels** | 6,662 | **0.92x** | 8.8 MB |
+| 16,384, two panels | 9,587 | 0.64x | 14.0 MB |
+
+Stockfish's own network is 109 MB. The first version, with 10,240 products read one by one and in four panels, ran at 0.57x to 0.62x.
+
+What these numbers do not say:
+
+- **Strength.** The networks are padded, not trained. 10,240 neurons cost 4.5 times today's network a node, which must be won back by judging better.
+- **Other processors.** An M2 has 16 MB of fast shared cache. The first-layer table of 10,240 neurons is 7.9 MB; tournament machines with small caches may slow down much more. Not measured. The Intel and AMD version passes the same tests, under emulation.
+- Engines count nodes differently.
+
+**Agreement.** Trained for minutes, networks with three bits (512 wide, pooled) and three values (1,024 wide, pooled, two panels) score the same in engine and trainer to 0.25 centipawns on 4,500 positions.
+
+**Training.** With one king bucket there are only 768 inputs, so the trainer now computes the first layer as one matrix product instead of adding up 32 rows a position. Speed on a graphics card is not measured yet.
+
+**Two results against earlier ideas**, 400 million positions each, one start each: products across the sides do not lower the held-out error at 768 neurons (0.00245 against 0.00243 without them); 1,024, 768 and 512 neurons reach 0.00239, 0.00243 and 0.00248. Width pays; the clash needs longer training before a verdict.
+
+**Next runs** (`kaggle/shapes.ipynb`): `count-10k`, `count-10k-ternary`, `count-4k`, `count-2k`, `count-8k`, `count-4k-ternary`.

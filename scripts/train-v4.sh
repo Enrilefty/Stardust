@@ -24,6 +24,8 @@ CLASH=${CLASH:-2}                  # products across the two sides: 0 none, 1 ad
 L2=${L2:-32}                       # neurons in the first hidden layer: 16 or 32
 BLOCKS=${BLOCKS:-4}                # gated residual blocks, two layers each
 LEVELS=${LEVELS:-0}                # first-layer weights: 0 ordinary, 3 three bits, 1 three values
+PANELS=${PANELS:-1}                # slices of the first layer, each read by its own hidden neurons
+POOL=${POOL:-1}                    # neighbouring products added up: 1, or 4 with LEVELS 1 or 3
 LR=${LR:-0.001}
 BATCH=${BATCH:-16384}
 EPOCH=${EPOCH:-250000000}          # between two measurements
@@ -76,7 +78,7 @@ say "${#shards[@]} shards ready"
 
 train() { # out file, trainer options
   local out=$1; shift
-  OMP_NUM_THREADS=4 python3 kaggle/train_gpu.py --arch nova --hidden "$HIDDEN" --kings "$KINGS" --clash "$CLASH" --l2 "$L2" --blocks "$BLOCKS" --levels "$LEVELS" --lr "$LR" --batch "$BATCH" \
+  OMP_NUM_THREADS=4 python3 kaggle/train_gpu.py --arch nova --hidden "$HIDDEN" --kings "$KINGS" --clash "$CLASH" --l2 "$L2" --blocks "$BLOCKS" --levels "$LEVELS" --panels "$PANELS" --pool "$POOL" --lr "$LR" --batch "$BATCH" \
     --watch "$WORK/shards/*.bin" --patience 100000 --out "$out" "$@" >> "$out.log" 2>&1
 }
 if [ ! -e "$WORK/checks/passed" ]; then

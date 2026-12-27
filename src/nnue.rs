@@ -752,7 +752,7 @@ impl Network {
             data[start..start + first].split_at(rows * hidden * if counts { 1 } else { 2 });
         let (feature_weights, feature_biases, steps) = if counts {
             let (biases, steps) = rest.split_at(hidden);
-            if pool > 1 && steps.iter().any(|&shift| shift > 7) {
+            if pool > 1 && steps.iter().any(|&shift| shift > 6) {
                 return Err("unsupported steps".into());
             }
             (packed(weights), packed(biases), steps.to_vec())
@@ -1594,12 +1594,46 @@ fn pooled_products((lo, a): (&[i8], &[u8]), (hi, b): (&[i8], &[u8]), out: &mut [
         }
         return;
     }
+    #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+    // SAFETY: the build has AVX2; every access stays inside the lengths checked above.
+    unsafe {
+        use std::arch::x86_64::*;
+        let zero = _mm256_setzero_si256();
+        let (top, ones) = (_mm256_set1_epi8(127), _mm256_set1_epi16(1));
+        let powers = _mm256_broadcastsi128_si256(_mm_setr_epi8(
+            1, 2, 4, 8, 16, 32, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ));
+        // There is no shift of bytes: multiply by the power of two in 16 bits, at most 127 * 64.
+        let f = |x: *const i8, shift: *const u8| {
+            let x = _mm256_max_epi8(_mm256_loadu_si256(x.cast()), zero);
+            let m = _mm256_shuffle_epi8(powers, _mm256_loadu_si256(shift.cast()));
+            let low =
+                _mm256_maddubs_epi16(_mm256_unpacklo_epi8(x, zero), _mm256_unpacklo_epi8(m, zero));
+            let high =
+                _mm256_maddubs_epi16(_mm256_unpackhi_epi8(x, zero), _mm256_unpackhi_epi8(m, zero));
+            _mm256_min_epu8(_mm256_packus_epi16(low, high), top)
+        };
+        let eight = |j: usize| {
+            let x = f(lo.as_ptr().add(j), a.as_ptr().add(j));
+            let y = f(hi.as_ptr().add(j), b.as_ptr().add(j));
+            _mm256_madd_epi16(_mm256_maddubs_epi16(x, y), ones)
+        };
+        for j in (0..n).step_by(64) {
+            let sums = _mm256_packus_epi32(eight(j), eight(j + 32));
+            let sums = _mm256_srli_epi16::<7>(_mm256_permute4x64_epi64::<0xD8>(sums));
+            let (low, high) = (_mm256_castsi256_si128(sums), _mm256_extracti128_si256::<1>(sums));
+            let all = _mm_min_epu8(_mm_packus_epi16(low, high), _mm256_castsi256_si128(top));
+            _mm_storeu_si128(out.as_mut_ptr().add(j / POOL).cast(), all);
+        }
+    }
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
     for (i, p) in out.iter_mut().enumerate() {
         *p = pooled(POOL * i, (lo, a), (hi, b));
     }
 }
 
 /// One input of `pooled_products`, by the formula.
+#[allow(dead_code)]
 fn pooled(at: usize, (lo, a): (&[i8], &[u8]), (hi, b): (&[i8], &[u8])) -> u8 {
     let f = |x: i8, shift: u8| ((x.max(0) as u32) << shift).min(127);
     let sum: u32 = (at..at + POOL).map(|k| f(lo[k], a[k]) * f(hi[k], b[k])).sum();
@@ -1783,7 +1817,7 @@ pub(crate) mod tests {
             (0..n).map(|_| (rng.below(2 * m + 1) as i32 - m as i32) as i8 as u8).collect()
         };
         let (weights, biases) = (counts(FEATURES * h, 3), counts(h, 31));
-        let steps = (0..h).map(|_| if pool > 1 { rng.below(8) } else { 1 + rng.below(255) } as u8);
+        let steps = (0..h).map(|_| if pool > 1 { rng.below(7) } else { 1 + rng.below(255) } as u8);
         let steps = steps.collect();
         let mut f = |n: usize| -> Vec<f32> {
             (0..n).map(|_| rng.below(2000) as f32 / 1000.0 - 1.0).collect()
@@ -1835,7 +1869,7 @@ pub(crate) mod tests {
         for _ in 0..50 {
             let [lo, hi] = [(); 2].map(|()| bytes([127, 128]).iter().map(|&x| x as i8).collect());
             let (lo, hi): (Vec<i8>, Vec<i8>) = (lo, hi);
-            let [a, b] = [(); 2].map(|()| bytes([0, 7]).iter().map(|x| x % 8).collect::<Vec<u8>>());
+            let [a, b] = [(); 2].map(|()| bytes([0, 6]).iter().map(|x| x % 7).collect::<Vec<u8>>());
             let mut out = [0u8; 64];
             pooled_products((&lo, &a), (&hi, &b), &mut out);
             for (i, p) in out.into_iter().enumerate() {
