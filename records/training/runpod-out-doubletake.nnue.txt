@@ -1,0 +1,233 @@
+device cuda
+/workspace/three/shards/01-jan-000.bin: 8,317,703 positions
+/workspace/three/odd/stray1-s1.bin: 3,598,560 positions
+/workspace/three/odd/stray1-s2.bin: 3,549,920 positions
+/workspace/three/odd/stray1-s3.bin: 3,392,928 positions
+/workspace/three/odd/stray2-s1.bin: 1,250,176 positions
+/workspace/three/odd/stray2-s2.bin: 1,236,352 positions
+/workspace/three/odd/stray2-s3.bin: 1,177,824 positions
+extra: 13,495,474 positions, 710,286 held out, 10% of the training
+8,117,703 positions (0.2 GiB, on disk, growing shards), 200,000 held out
+starting from nets/doubletake.nnue
+  games 0.00242, extra 0.00944
+start: held-out loss 0.00312
+244 shards, 1,995,032,645 positions so far
+  games 0.00258, extra 0.00854
+  games 0.00247, extra 0.00851
+epoch 1: averaged weights 0.00307 beat the last step's 0.00318
+epoch 1: held-out loss 0.00307, lr 0.000515, 430 s, 0.12 h of 6.15 used, 259,516 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00259, extra 0.00835
+  games 0.00248, extra 0.00839
+epoch 2: averaged weights 0.00307 beat the last step's 0.00317
+epoch 2: held-out loss 0.00307, lr 0.000513, 456 s, 0.25 h of 6.15 used, 244,600 positions a second, no better for 1
+244 shards, 1,995,032,645 positions so far
+  games 0.00259, extra 0.00835
+  games 0.00248, extra 0.00834
+epoch 3: averaged weights 0.00307 beat the last step's 0.00317
+epoch 3: held-out loss 0.00307, lr 0.000510, 474 s, 0.38 h of 6.15 used, 235,488 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00259, extra 0.00836
+  games 0.00249, extra 0.00829
+epoch 4: averaged weights 0.00307 beat the last step's 0.00317
+epoch 4: held-out loss 0.00307, lr 0.000507, 438 s, 0.50 h of 6.15 used, 254,740 positions a second, no better for 1
+244 shards, 1,995,032,645 positions so far
+  games 0.00259, extra 0.00830
+  games 0.00249, extra 0.00823
+epoch 5: averaged weights 0.00306 beat the last step's 0.00316
+epoch 5: held-out loss 0.00306, lr 0.000503, 446 s, 0.62 h of 6.15 used, 249,934 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00259, extra 0.00821
+  games 0.00249, extra 0.00821
+epoch 6: averaged weights 0.00306 beat the last step's 0.00315
+epoch 6: held-out loss 0.00306, lr 0.000497, 496 s, 0.76 h of 6.15 used, 224,726 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00259, extra 0.00823
+  games 0.00249, extra 0.00818
+epoch 7: averaged weights 0.00306 beat the last step's 0.00316
+epoch 7: held-out loss 0.00306, lr 0.000490, 431 s, 0.88 h of 6.15 used, 259,030 positions a second, no better for 1
+244 shards, 1,995,032,645 positions so far
+  games 0.00258, extra 0.00820
+  games 0.00249, extra 0.00817
+epoch 8: averaged weights 0.00305 beat the last step's 0.00314
+epoch 8: held-out loss 0.00305, lr 0.000482, 504 s, 1.02 h of 6.15 used, 221,346 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00259, extra 0.00817
+  games 0.00249, extra 0.00813
+epoch 9: averaged weights 0.00305 beat the last step's 0.00314
+epoch 9: held-out loss 0.00305, lr 0.000473, 494 s, 1.15 h of 6.15 used, 225,857 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00257, extra 0.00821
+  games 0.00249, extra 0.00813
+epoch 10: averaged weights 0.00305 beat the last step's 0.00314
+epoch 10: held-out loss 0.00305, lr 0.000463, 477 s, 1.29 h of 6.15 used, 233,728 positions a second, no better for 1
+244 shards, 1,995,032,645 positions so far
+  games 0.00258, extra 0.00812
+  games 0.00249, extra 0.00809
+epoch 11: averaged weights 0.00305 beat the last step's 0.00313
+epoch 11: held-out loss 0.00305, lr 0.000451, 517 s, 1.43 h of 6.15 used, 215,407 positions a second, no better for 2
+244 shards, 1,995,032,645 positions so far
+  games 0.00257, extra 0.00813
+  games 0.00249, extra 0.00808
+epoch 12: averaged weights 0.00305 beat the last step's 0.00312
+epoch 12: held-out loss 0.00305, lr 0.000439, 494 s, 1.57 h of 6.15 used, 225,674 positions a second, no better for 3
+244 shards, 1,995,032,645 positions so far
+  games 0.00257, extra 0.00817
+  games 0.00249, extra 0.00807
+epoch 13: averaged weights 0.00305 beat the last step's 0.00313
+epoch 13: held-out loss 0.00305, lr 0.000426, 504 s, 1.70 h of 6.15 used, 221,125 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00255, extra 0.00808
+  games 0.00248, extra 0.00806
+epoch 14: averaged weights 0.00304 beat the last step's 0.00311
+epoch 14: held-out loss 0.00304, lr 0.000413, 462 s, 1.83 h of 6.15 used, 241,620 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00255, extra 0.00817
+  games 0.00248, extra 0.00805
+epoch 15: averaged weights 0.00304 beat the last step's 0.00311
+epoch 15: held-out loss 0.00304, lr 0.000400, 449 s, 1.96 h of 6.15 used, 248,180 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00254, extra 0.00814
+  games 0.00248, extra 0.00804
+epoch 16: averaged weights 0.00303 beat the last step's 0.00310
+epoch 16: held-out loss 0.00303, lr 0.000386, 492 s, 2.09 h of 6.15 used, 226,653 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00254, extra 0.00812
+  games 0.00247, extra 0.00803
+epoch 17: averaged weights 0.00303 beat the last step's 0.00310
+epoch 17: held-out loss 0.00303, lr 0.000369, 505 s, 2.23 h of 6.15 used, 220,883 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00254, extra 0.00801
+  games 0.00247, extra 0.00801
+epoch 18: averaged weights 0.00303 beat the last step's 0.00309
+epoch 18: held-out loss 0.00303, lr 0.000353, 497 s, 2.37 h of 6.15 used, 224,356 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00253, extra 0.00804
+  games 0.00247, extra 0.00801
+epoch 19: averaged weights 0.00303 beat the last step's 0.00308
+epoch 19: held-out loss 0.00303, lr 0.000337, 485 s, 2.50 h of 6.15 used, 229,744 positions a second, no better for 1
+244 shards, 1,995,032,645 positions so far
+  games 0.00253, extra 0.00806
+  games 0.00247, extra 0.00800
+epoch 20: averaged weights 0.00302 beat the last step's 0.00308
+epoch 20: held-out loss 0.00302, lr 0.000318, 555 s, 2.66 h of 6.15 used, 200,967 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00252, extra 0.00803
+  games 0.00247, extra 0.00799
+epoch 21: averaged weights 0.00302 beat the last step's 0.00307
+epoch 21: held-out loss 0.00302, lr 0.000297, 618 s, 2.83 h of 6.15 used, 180,432 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00252, extra 0.00798
+  games 0.00247, extra 0.00797
+epoch 22: averaged weights 0.00302 beat the last step's 0.00307
+epoch 22: held-out loss 0.00302, lr 0.000277, 560 s, 2.98 h of 6.15 used, 199,017 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00250, extra 0.00799
+  games 0.00246, extra 0.00797
+epoch 23: averaged weights 0.00301 beat the last step's 0.00305
+epoch 23: held-out loss 0.00301, lr 0.000253, 696 s, 3.18 h of 6.15 used, 160,078 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00250, extra 0.00799
+  games 0.00246, extra 0.00797
+epoch 24: averaged weights 0.00301 beat the last step's 0.00305
+epoch 24: held-out loss 0.00301, lr 0.000228, 705 s, 3.37 h of 6.15 used, 158,437 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00249, extra 0.00799
+  games 0.00246, extra 0.00797
+epoch 25: averaged weights 0.00301 beat the last step's 0.00304
+epoch 25: held-out loss 0.00301, lr 0.000207, 595 s, 3.54 h of 6.15 used, 187,577 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00248, extra 0.00801
+  games 0.00246, extra 0.00795
+epoch 26: averaged weights 0.00301 beat the last step's 0.00303
+epoch 26: held-out loss 0.00301, lr 0.000184, 673 s, 3.72 h of 6.15 used, 165,509 positions a second, no better for 1
+244 shards, 1,995,032,645 positions so far
+  games 0.00248, extra 0.00792
+  games 0.00246, extra 0.00795
+epoch 27: averaged weights 0.00300 beat the last step's 0.00303
+epoch 27: held-out loss 0.00300, lr 0.000162, 681 s, 3.91 h of 6.15 used, 163,663 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00247, extra 0.00796
+  games 0.00245, extra 0.00794
+epoch 28: averaged weights 0.00300 beat the last step's 0.00302
+epoch 28: held-out loss 0.00300, lr 0.000141, 655 s, 4.09 h of 6.15 used, 170,480 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00246, extra 0.00799
+  games 0.00245, extra 0.00794
+epoch 29: averaged weights 0.00300 beat the last step's 0.00301
+epoch 29: held-out loss 0.00300, lr 0.000124, 582 s, 4.25 h of 6.15 used, 191,523 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00246, extra 0.00794
+  games 0.00244, extra 0.00793
+epoch 30: averaged weights 0.00299 beat the last step's 0.00301
+epoch 30: held-out loss 0.00299, lr 0.000107, 586 s, 4.41 h of 6.15 used, 190,376 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00246, extra 0.00792
+  games 0.00245, extra 0.00793
+epoch 31: averaged weights 0.00299 beat the last step's 0.00301
+epoch 31: held-out loss 0.00299, lr 0.000094, 485 s, 4.55 h of 6.15 used, 229,847 positions a second, no better for 1
+244 shards, 1,995,032,645 positions so far
+  games 0.00245, extra 0.00800
+  games 0.00244, extra 0.00794
+epoch 32: averaged weights 0.00299 beat the last step's 0.00300
+epoch 32: held-out loss 0.00299, lr 0.000083, 432 s, 4.67 h of 6.15 used, 258,402 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00245, extra 0.00794
+  games 0.00244, extra 0.00793
+epoch 33: averaged weights 0.00299 beat the last step's 0.00300
+epoch 33: held-out loss 0.00299, lr 0.000072, 484 s, 4.80 h of 6.15 used, 230,259 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00245, extra 0.00789
+  games 0.00244, extra 0.00793
+epoch 34: averaged weights 0.00299 beat the last step's 0.00300
+epoch 34: held-out loss 0.00299, lr 0.000061, 517 s, 4.95 h of 6.15 used, 215,659 positions a second, no better for 1
+244 shards, 1,995,032,645 positions so far
+  games 0.00244, extra 0.00794
+  games 0.00244, extra 0.00793
+epoch 35: averaged weights 0.00299 beat the last step's 0.00299
+epoch 35: held-out loss 0.00299, lr 0.000051, 522 s, 5.09 h of 6.15 used, 213,732 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00244, extra 0.00792
+  games 0.00244, extra 0.00792
+epoch 36: averaged weights 0.00299 beat the last step's 0.00299
+epoch 36: held-out loss 0.00299, lr 0.000043, 430 s, 5.21 h of 6.15 used, 259,288 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00244, extra 0.00792
+  games 0.00244, extra 0.00792
+epoch 37: averaged weights 0.00299 beat the last step's 0.00299
+epoch 37: held-out loss 0.00299, lr 0.000037, 433 s, 5.33 h of 6.15 used, 257,847 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00244, extra 0.00792
+  games 0.00244, extra 0.00792
+epoch 38: averaged weights 0.00298 beat the last step's 0.00299
+epoch 38: held-out loss 0.00298, lr 0.000031, 434 s, 5.45 h of 6.15 used, 257,199 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00244, extra 0.00793
+  games 0.00243, extra 0.00792
+epoch 39: averaged weights 0.00298 beat the last step's 0.00299
+epoch 39: held-out loss 0.00298, lr 0.000026, 433 s, 5.57 h of 6.15 used, 257,681 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00243, extra 0.00793
+  games 0.00243, extra 0.00792
+epoch 40: averaged weights 0.00298 beat the last step's 0.00298
+epoch 40: held-out loss 0.00298, lr 0.000022, 432 s, 5.69 h of 6.15 used, 258,354 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00244, extra 0.00791
+  games 0.00243, extra 0.00792
+epoch 41: averaged weights 0.00298 beat the last step's 0.00298
+epoch 41: held-out loss 0.00298, lr 0.000019, 435 s, 5.81 h of 6.15 used, 256,260 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00244, extra 0.00791
+  games 0.00243, extra 0.00792
+epoch 42: averaged weights 0.00298 beat the last step's 0.00298
+epoch 42: held-out loss 0.00298, lr 0.000017, 436 s, 5.93 h of 6.15 used, 255,926 positions a second, best so far
+244 shards, 1,995,032,645 positions so far
+  games 0.00244, extra 0.00791
+  games 0.00243, extra 0.00791
+epoch 43: averaged weights 0.00298 beat the last step's 0.00298
+epoch 43: held-out loss 0.00298, lr 0.000015, 470 s, 6.06 h of 6.15 used, 237,267 positions a second, no better for 1
+244 shards, 1,995,032,645 positions so far
+  games 0.00243, extra 0.00792
+  games 0.00243, extra 0.00791
+epoch 44: averaged weights 0.00298 beat the last step's 0.00298
+epoch 44: held-out loss 0.00298, lr 0.000015, 334 s, 6.15 h of 6.15 used, 256,233 positions a second, no better for 2

@@ -1,0 +1,102 @@
+0.00s - Debugger warning: It seems that frozen modules are being used, which may
+0.00s - make the debugger miss breakpoints. Please pass -Xfrozen_modules=off
+0.00s - to python to disable frozen modules.
+0.00s - Note: Debugging will proceed. Set PYDEVD_DISABLE_FILE_VALIDATION=1 to disable this validation.
+0.00s - Debugger warning: It seems that frozen modules are being used, which may
+0.00s - make the debugger miss breakpoints. Please pass -Xfrozen_modules=off
+0.00s - to python to disable frozen modules.
+0.00s - Note: Debugging will proceed. Set PYDEVD_DISABLE_FILE_VALIDATION=1 to disable this validation.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+17:37 311,868 samples
+17:47 694,240 samples
+17:57 1,047,785 samples
+18:07 1,366,957 samples
+18:17 1,737,295 samples
+18:27 2,073,546 samples
+18:37 2,429,260 samples
+18:47 2,746,575 samples
+18:57 3,110,754 samples
+19:07 3,434,274 samples
+19:17 3,788,299 samples
+19:27 4,131,630 samples
+19:37 4,484,828 samples
+19:47 4,850,126 samples
+19:57 5,227,959 samples
+20:07 5,585,123 samples
+20:17 5,957,647 samples
+20:27 6,321,977 samples
+20:37 6,687,611 samples
+20:47 7,056,319 samples
+20:57 7,422,672 samples
+21:07 7,788,834 samples
+21:17 8,133,790 samples
+21:27 8,503,849 samples
+21:37 8,850,591 samples
+21:47 9,188,172 samples
+21:57 9,566,083 samples
+22:07 9,918,153 samples
+22:17 10,287,982 samples
+22:27 10,623,792 samples
+22:37 10,981,178 samples
+22:47 11,330,798 samples
+22:57 11,680,997 samples
+23:07 12,036,975 samples
+23:17 12,409,631 samples
+23:27 12,774,972 samples
+
+
+
+
+
+
+
+/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\|'
+  cells[i][c] = re.sub('\\\\\|', '|', cell)
+/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\_'
+  text = re.sub(r'_', '\_', text) # Escape underscores in display text
+[NbConvertApp] Converting notebook __notebook__.ipynb to notebook
+[NbConvertApp] Writing 9724 bytes to __notebook__.ipynb
+[NbConvertApp] Converting notebook __notebook__.ipynb to html
+[NbConvertApp] Writing 286045 bytes to __results__.html

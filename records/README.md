@@ -3,6 +3,8 @@
 Results and games of the Kaggle runs whose output we kept, collected on 27 December 2026. The conclusions are elsewhere: [AGENTS.md](../AGENTS.md) and [BRANCHES.md](../BRANCHES.md) for search ideas, [EXPERIMENTS.md](../EXPERIMENTS.md) for networks and training runs, [SEARCH.md](../SEARCH.md) for measurements of the tree, [SPENDING.md](../SPENDING.md) for money.
 
 - `games/`: games against Stockfish, as PGN, and most of the engines' own logs (`.log.gz`). The name gives our commit, the opponent and its strength, and where in the opening book the set starts.
+- `games/2026-12-15-*`: older local games: ten against full Stockfish, and 1,403 between two versions.
+- `training/`: logs of our network trainings, from the first ones on Kaggle to the three paid ones of 26 December. Later trainings are described in EXPERIMENTS.md.
 - `stockfish-*.txt`: the score, how the games ended, and depth and speed for each of those matches.
 - `*-report.txt`: how good the picked moves are, judged by a deeper search (`tools/regret.py`).
 - `ladder*.txt`: positions needed for each depth next to Stockfish (`tools/ladder.py`).
