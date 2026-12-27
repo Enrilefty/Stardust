@@ -82,8 +82,9 @@ if counts: w, fb = net.merged().detach(), net.bias().detach()
 check(net.products * 127 * 127 < 2**31 and 2 * 127 * 127 < 2**15, f"L2: at most {net.products * 127 * 127:,} of 2,147,483,647, pairs {2*127*127} of 32,767")
 
 # 3. Weights against their caps, and the neurons.
-at_cap = lambda t: float((t.abs() > T.LIMIT - 0.01).float().mean())
-check(at_cap(net.w2) < 0.01 and at_cap(w) < 0.001, f"weights at their cap: first layer {at_cap(w):.3%}, L2 {at_cap(net.w2):.3%}")
+at_cap = lambda t, cap=T.LIMIT: float((t.abs() > cap - 0.01).float().mean())
+first_cap = at_cap(w, T.LIMIT if counts else 2 * T.LIMIT)
+check(at_cap(net.w2) < 0.01 and first_cap < 0.001, f"weights at their cap: first layer {first_cap:.3%}, L2 {at_cap(net.w2):.3%}")
 with torch.no_grad():
     seen = torch.zeros(16); on = {k: 0 for k in ("first layer", "L2", "L3")}; full_on = 0
     for r in test.split(8192):
@@ -112,6 +113,6 @@ if len(sys.argv) > 5:
     with torch.no_grad(): exact = loss(fine)
     check(stored < exact * 1.02, f"rounding costs {stored / exact - 1:+.2%} of the loss ({exact:.6f} before)")
     m = fine.merged().detach()
-    check(float((m.abs() > T.LIMIT).float().mean()) == 0, "no first-layer weight is cut when saved")
+    check(float((m.abs() > (T.LIMIT if counts else 2 * T.LIMIT) + 1e-6).float().mean()) == 0, "no first-layer weight is cut when saved")
 print("FAILED: " + "; ".join(bad) if bad else "PASSED")
 sys.exit(bool(bad))

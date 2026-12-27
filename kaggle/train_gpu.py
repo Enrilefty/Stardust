@@ -44,7 +44,7 @@ RECORD = 32
 HELD_OUT = 200_000
 U = 0.05  # weight of the second output, which learns the first one's error
 PARTS = []  # of the last held-out measurement: the score's part, the expected error's, positions
-LIMIT = 1.98  # keeps quantised weights inside their integer ranges
+LIMIT = 1.98  # keeps quantised weights inside their integer ranges; the first layer's rows are sums of two such weights, in 16 bits
 # King bucket for each king square (rank * 4 + file, from that side's view, after
 # mirroring onto files a to d). Must match KING_LAYOUT in src/nnue.rs.
 KING_LAYOUT = [0, 1, 2, 3, 4, 4, 5, 5, 6, 6, 6, 6] + [7] * 20
@@ -435,7 +435,7 @@ def save_nova(net, path):
         first = [torch.round(t.detach() / size).cpu().numpy().astype("<i1").tobytes() for t in net.in_steps()]
         first.append(step.cpu().numpy().astype("<u1").tobytes())
     else:
-        first = [rounded(net.merged().clamp(-LIMIT, LIMIT), QA).astype("<i2").tobytes(),
+        first = [rounded(net.merged().clamp(-2 * LIMIT, 2 * LIMIT), QA).astype("<i2").tobytes(),
                  rounded((net.bias() if hasattr(net, "bias") else net.fb).clamp(-LIMIT, LIMIT), QA).astype("<i2").tobytes()]
     parts = [(b"SDNNUE12" if counts else b"SDNNUE13") if mid >= 0 else b"SDNNUE11" if counts else b"SDNNUE10" if deep else b"SDNNUE09" if clash else b"SDNNUE05", struct.pack("<I", net.h), bytes(net.kings),
              bytes([NOVA_BUCKETS, l2, NOVA_L3, clash or getattr(net, "l4", 0)]), bytes([blocks, panels, pool, max(mid, 0)]) if deep else b"",
@@ -974,7 +974,7 @@ def save(net, path):
     if net.layers:
         f32 = lambda t: t.detach().float().cpu().numpy().astype("<f4").tobytes()
         parts = [b"SDNNUE04", struct.pack("<I", h), bytes(net.kings), struct.pack("<II", *net.layers),
-                 rounded(net.merged().clamp(-LIMIT, LIMIT), QA).astype("<i2").tobytes(),
+                 rounded(net.merged().clamp(-2 * LIMIT, 2 * LIMIT), QA).astype("<i2").tobytes(),
                  rounded(net.fb, QA).astype("<i2").tobytes()]
         parts += [f32(t) for t in (net.w1, net.b1, net.w2, net.b2, net.w3, net.b3)]
         with open(path, "wb") as f:
@@ -990,7 +990,7 @@ def plain_bytes(net):
         b"SDNNUE03",
         struct.pack("<I", net.h),
         bytes(net.kings),
-        rounded(net.merged().clamp(-LIMIT, LIMIT), QA).astype("<i2").tobytes(),
+        rounded(net.merged().clamp(-2 * LIMIT, 2 * LIMIT), QA).astype("<i2").tobytes(),
         rounded(net.fb, QA).astype("<i2").tobytes(),
         rounded(net.ow, QB).astype("<i2").tobytes(),  # bucket, output, stm half then other half
         rounded(net.ob, QA * QB).astype("<i4").tobytes(),
