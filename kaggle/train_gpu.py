@@ -1026,6 +1026,7 @@ def main():
                     help="nova: the SDNNUE05 network of ARCHITECTURE.md; doubletake: SDNNUE07, DOUBLETAKE.md; "
                          "mentor: the transformer of MENTOR.md, --hidden 128, 256 or 384 wide")
     ap.add_argument("--levels", type=int, default=0, help="nova, flat: first-layer weights in whole steps from -N to N (1: three values, 3: three bits, both with sums in a byte; 127: a byte a weight)")
+    ap.add_argument("--width-lr", type=int, default=1, help="nova: smaller steps for first layers wider than 1,024 a panel (0: the same steps)")
     ap.add_argument("--panels", type=int, default=1, help="nova: slices of the first layer; each bank of 16 --l2 neurons reads only its own")
     ap.add_argument("--pool", type=int, default=1, choices=[1, 4], help="nova with --levels 1 or 3: neighbouring products added up into one input of the next layer")
     ap.add_argument("--blocks", type=int, default=0, help="nova: gated residual blocks after the second hidden layer, two layers each")
@@ -1190,7 +1191,15 @@ def main():
         net = (Nova(args.hidden, layout, args.l4, args.clash, args.blocks, args.levels, args.panels, args.pool) if NOVA else Net(args.hidden, layout, layers)).to(dev)
     if args.init:
         (load_doubletake if double else load_nova if NOVA else load_network)(net, args.init)
-    opt = torch.optim.Adam([p for p in net.parameters() if p.requires_grad], lr=args.lr, betas=(0.9, 0.999), eps=1e-8)
+    # A neuron of the next layer adds up all neurons it reads, so with more of them the same steps move it
+    # further: at 10,240 half of the first hidden layer was thrown out of its range in the first steps.
+    # Steps shrink with the width (Yang and others, Tensor Programs V, arXiv 2203.03466), from 1,024 up.
+    reads = args.hidden / getattr(net, "panels", 1) if isinstance(net, Nova) and args.width_lr else 0
+    slow = min(1, 1024 / reads) if reads else 1
+    share = {"w2": slow, "ft": slow**0.5, "factor": slow**0.5, "fb": slow**0.5, "step": slow**0.5}
+    groups = [{"params": [p for n, p in net.named_parameters() if p.requires_grad and share.get(n, 1) == k], "share": k}
+              for k in sorted({share.get(n, 1) for n, _ in net.named_parameters()}, reverse=True)]
+    opt = torch.optim.Adam(groups, lr=args.lr, betas=(0.9, 0.999), eps=1e-8)
 
     # Weight averaging: an exponential moving average of the weights, which sits
     # nearer the middle of the valley than the last step does. Each epoch both are
@@ -1274,7 +1283,7 @@ def main():
     while (used < budget) if timed else (epoch <= args.epochs):
         lr = rate(used / budget if timed else (epoch - 1) / args.epochs)
         for g in opt.param_groups:
-            g["lr"] = lr
+            g["lr"] = lr * g["share"]
         start = time.time()
         tick, last_save, seen = start, start, 0
         for n, batch in enumerate(batches()):
@@ -1285,7 +1294,7 @@ def main():
                 if used >= budget:
                     break
                 for g in opt.param_groups:
-                    g["lr"] = rate(used / budget)
+                    g["lr"] = rate(used / budget) * g["share"]
                 if now - last_save > 1800:
                     last_save = now
                     save_all(epoch - 1, float("nan"))  # mid-epoch: resumes with this epoch
@@ -1299,7 +1308,7 @@ def main():
                 torch.nn.utils.clip_grad_norm_(params, 1.0)
                 if steps < 1000:
                     for g in opt.param_groups:
-                        g["lr"] = rate(used / budget if timed else (epoch - 1) / args.epochs) * (steps + 1) / 1000
+                        g["lr"] = rate(used / budget if timed else (epoch - 1) / args.epochs) * (steps + 1) / 1000 * g["share"]
             opt.step()
             steps += 1
             seen += len(batch)
