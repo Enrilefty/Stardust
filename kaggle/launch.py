@@ -21,7 +21,7 @@
                                                  # self-play notebook (GPU)
     python3 kaggle/launch.py match TEST [BASE] [TC] [SEED]  # a search change by games: TEST vs BASE (its parent) under CCRL-like conditions, 40/60 (TC 40/900 is CCRL's own), SPRT (CPU)
                                                  # net=KERNEL:FILE plays TEST with a trained network, basenet= the same for BASE,
-                                                 # data=DATASET net=:FILE takes the network from a dataset, elo=0,0.01 plays to the time limit,
+                                                 # data=DATASET net=:FILE takes the network from a dataset, elo=0,0.01 plays to the time limit, hours=N sets it,
                                                  # test=Name=Value,... and base=... set UCI options
     python3 kaggle/launch.py stockfish REF [REF...] [vs sf_18@40/60 sf_19:3190@40/60]  # 50 games against each Stockfish (CPU); SETS=2212:10 before it for 20
     python3 kaggle/launch.py speed NAME [net=KERNEL] [depth=N,N] REF[=FILE]...  # how fast versions search on Kaggle's processor (CPU)
@@ -282,8 +282,8 @@ elif what == "worth-round":
          notebook("worth-round.ipynb", {"ROUND": n}), gpu=False, kernels=kernels + rounds)
 elif what == "match":
     # One search change judged by games: TEST against BASE (default TEST's parent) at TC.
-    named = {k: v for k, v in (a.split("=", 1) for a in sys.argv[2:] if a.startswith(("net=", "basenet=", "test=", "base=", "data=", "elo=")))}
-    argv = [a for a in sys.argv if not a.startswith(("net=", "basenet=", "test=", "base=", "data=", "elo="))]
+    named = {k: v for k, v in (a.split("=", 1) for a in sys.argv[2:] if a.startswith(("net=", "basenet=", "test=", "base=", "data=", "elo=", "hours=")))}
+    argv = [a for a in sys.argv if not a.startswith(("net=", "basenet=", "test=", "base=", "data=", "elo=", "hours="))]
     test = argv[2]
     base = argv[3] if len(argv) > 3 else f"{test}~1"
     tc = argv[4] if len(argv) > 4 else "40/60"
@@ -308,6 +308,8 @@ elif what == "match":
         kernels = sorted({*kernels, *([f"{USER}/{kernel}"] if kernel else [])})
         if "elo" in named:  # elo=0,0.01 plays on to the time limit instead of stopping at a verdict
             settings["ELO0"], settings["ELO1"] = map(float, named["elo"].split(","))
+        if "hours" in named:
+            settings["HOURS"] = float(named["hours"])
         # The same commits with other networks or options are another match.
         slug += "-" + hashlib.sha1(repr(sorted(named.items())).encode()).hexdigest()[:5]
     push(slug, slug, notebook("match.ipynb", settings), gpu=False, kernels=kernels,
