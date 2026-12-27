@@ -65,6 +65,8 @@ const COUNT_MAX: usize = 16384;
 const MAX_L2: usize = 256;
 /// The same with a middle stage, `Funnel`, in the head.
 pub const FUNNEL_MAGIC: &[u8; 8] = b"SDNNUE12";
+/// `Funnel` after a first layer of ordinary 16-bit weights.
+pub const WIDE_FUNNEL_MAGIC: &[u8; 8] = b"SDNNUE13";
 /// Neurons in the middle stage.
 const MID: usize = 64;
 const MAX_BLOCKS: usize = 16;
@@ -625,10 +627,15 @@ impl Network {
         if let Some(head) = &self.head {
             let clash = self.clash != Clash::None;
             let counts = !self.steps.is_empty();
-            let deep = counts || self.panels > 1 || head.l2 != L2 || !head.blocks.is_empty();
+            let deep = counts
+                || self.panels > 1
+                || head.l2 != L2
+                || !head.blocks.is_empty()
+                || head.funnel.is_some();
             let magic = if clash { CLASH_MAGIC } else { NOVA_MAGIC };
             let deep_magic = match &head.funnel {
-                Some(_) => FUNNEL_MAGIC,
+                Some(_) if counts => FUNNEL_MAGIC,
+                Some(_) => WIDE_FUNNEL_MAGIC,
                 None if counts => COUNT_MAGIC,
                 None => DEEP_MAGIC,
             };
@@ -686,7 +693,7 @@ impl Network {
 
     pub fn from_bytes(data: &[u8]) -> Result<Self, String> {
         if data.len() >= 8
-            && [NOVA_MAGIC, CLASH_MAGIC, DEEP_MAGIC, COUNT_MAGIC, FUNNEL_MAGIC]
+            && [NOVA_MAGIC, CLASH_MAGIC, DEEP_MAGIC, COUNT_MAGIC, FUNNEL_MAGIC, WIDE_FUNNEL_MAGIC]
                 .contains(&data[..8].try_into().unwrap())
         {
             return Self::from_nova_bytes(data);
@@ -804,8 +811,8 @@ impl Network {
             return Err("network file has the wrong length".into());
         }
         let hidden = u32::from_le_bytes(data[8..12].try_into().unwrap()) as usize;
-        let narrows = &data[..8] == FUNNEL_MAGIC;
-        let counts = narrows || &data[..8] == COUNT_MAGIC;
+        let narrows = [FUNNEL_MAGIC, WIDE_FUNNEL_MAGIC].contains(&data[..8].try_into().unwrap());
+        let counts = [FUNNEL_MAGIC, COUNT_MAGIC].contains(&data[..8].try_into().unwrap());
         let most = if counts { COUNT_MAX } else { NOVA_MAX };
         if hidden == 0 || hidden > most || !hidden.is_multiple_of(16) {
             return Err("unsupported hidden size".into());
@@ -814,7 +821,7 @@ impl Network {
         if king_buckets(&kings) > 32 {
             return Err("too many king buckets".into());
         }
-        let deep = counts || &data[..8] == DEEP_MAGIC;
+        let deep = counts || narrows || &data[..8] == DEEP_MAGIC;
         if deep && data.len() < 52 {
             return Err("network file has the wrong length".into());
         }

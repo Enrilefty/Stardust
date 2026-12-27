@@ -229,8 +229,8 @@ class Nova(torch.nn.Module):
         self.mid = mid
         if mid >= 0:
             self.layers += ("mid", mid)
-            if not 0 < levels <= 3 or l4:
-                raise SystemExit("--mid needs --levels 1 or 3 and no --l4")
+            if levels > 3 or l4:
+                raise SystemExit("--mid needs --levels 0, 1 or 3 and no --l4")
         self.rows = (max(kings) + 1) * FEATURES
         self.ft = torch.nn.Parameter(torch.zeros(self.rows + 1, hidden))
         self.factor = torch.nn.Parameter((torch.rand(FEATURES + 1, hidden) - 0.5) * 0.2)
@@ -275,7 +275,7 @@ class Nova(torch.nn.Module):
 
     def stored(self, w):
         """Later layers' weights as the engine keeps them, whole 64ths, so that rounding them costs nothing at the end."""
-        return w + (torch.round(w * QB) / QB - w).detach() if self.levels else w
+        return w + (torch.round(w * QB) / QB - w).detach() if self.levels or self.mid >= 0 else w
 
     def stored_step(self):
         """What the engine keeps of each neuron's step, a shift or a number of 255ths, and the step itself."""
@@ -394,7 +394,7 @@ def save_nova(net, path):
     f32 = lambda t: t.detach().float().cpu().numpy().astype("<f4").tobytes()
     clash, blocks, l2 = getattr(net, "clash", 0), getattr(net, "blocks", 0), net.w2.shape[1]
     panels, pool, counts = getattr(net, "panels", 1), getattr(net, "pool", 1), 0 < getattr(net, "levels", 0) <= 3
-    deep = blocks > 0 or l2 != 16 or panels > 1 or counts
+    deep = blocks > 0 or l2 != 16 or panels > 1 or counts or getattr(net, "mid", -1) >= 0
     mid = getattr(net, "mid", -1)
     i8 = lambda w: rounded(banked(w.detach()).clamp(-LIMIT, LIMIT), QB).astype("<i1").tobytes()
     if counts:  # whole steps, sums in a byte
@@ -404,7 +404,7 @@ def save_nova(net, path):
     else:
         first = [rounded(net.merged().clamp(-LIMIT, LIMIT), QA).astype("<i2").tobytes(),
                  rounded((net.bias() if hasattr(net, "bias") else net.fb).clamp(-LIMIT, LIMIT), QA).astype("<i2").tobytes()]
-    parts = [b"SDNNUE12" if mid >= 0 else b"SDNNUE11" if counts else b"SDNNUE10" if deep else b"SDNNUE09" if clash else b"SDNNUE05", struct.pack("<I", net.h), bytes(net.kings),
+    parts = [(b"SDNNUE12" if counts else b"SDNNUE13") if mid >= 0 else b"SDNNUE11" if counts else b"SDNNUE10" if deep else b"SDNNUE09" if clash else b"SDNNUE05", struct.pack("<I", net.h), bytes(net.kings),
              bytes([NOVA_BUCKETS, l2, NOVA_L3, clash or getattr(net, "l4", 0)]), bytes([blocks, panels, pool, max(mid, 0)]) if deep else b"",
              *first, i8(net.w2), *map(f32, head_floats(net))]
     if mid >= 0:
@@ -443,10 +443,10 @@ def load_nova(net, path):
     dev = net.fb.device
     t = lambda a, q: torch.tensor(a.astype(np.float32) / q, device=dev)
     clash = getattr(net, "clash", 0)
-    if magic in (b"SDNNUE05", b"SDNNUE09", b"SDNNUE10", b"SDNNUE11", b"SDNNUE12"):
+    if magic in (b"SDNNUE05", b"SDNNUE09", b"SDNNUE10", b"SDNNUE11", b"SDNNUE12", b"SDNNUE13"):
         counts = magic in (b"SDNNUE11", b"SDNNUE12")
-        mid = data[51] if magic == b"SDNNUE12" else -1
-        deep = counts or magic == b"SDNNUE10"
+        mid = data[51] if magic in (b"SDNNUE12", b"SDNNUE13") else -1
+        deep = counts or magic in (b"SDNNUE10", b"SDNNUE13")
         if list(data[12:44]) != net.kings or tuple(data[44:48]) != (NOVA_BUCKETS, NOVA_L2, NOVA_L3, clash or net.l4) or (not deep and (magic[7:] == b"9") != bool(clash)) or (data[48] if deep else 0) != getattr(net, "blocks", 0) \
                 or ((max(data[49], 1), max(data[50], 1)) if deep else (1, 1)) != (getattr(net, "panels", 1), getattr(net, "pool", 1)) or mid != getattr(net, "mid", -1):
             raise SystemExit(f"{path} has a different king layout or head")
@@ -1088,7 +1088,7 @@ def main():
                     help="nova: the SDNNUE05 network of ARCHITECTURE.md; doubletake: SDNNUE07, DOUBLETAKE.md; "
                          "mentor: the transformer of MENTOR.md, --hidden 128, 256 or 384 wide")
     ap.add_argument("--levels", type=int, default=0, help="nova, flat: first-layer weights in whole steps from -N to N (1: three values, 3: three bits, both with sums in a byte; 127: a byte a weight)")
-    ap.add_argument("--mid", type=int, default=-1, help="nova with --levels 1 or 3: a stage of 64 neurons with this many gated blocks between the first hidden layer and the last (-1: none)")
+    ap.add_argument("--mid", type=int, default=-1, help="nova: a stage of 64 neurons with this many gated blocks between the first hidden layer and the last (-1: none)")
     ap.add_argument("--width-lr", type=int, default=1, help="nova: smaller steps for first layers wider than 1,024 a panel (0: the same steps)")
     ap.add_argument("--panels", type=int, default=1, help="nova: slices of the first layer; each bank of 16 --l2 neurons reads only its own")
     ap.add_argument("--pool", type=int, default=1, choices=[1, 4], help="nova with --levels 1 or 3: neighbouring products added up into one input of the next layer")

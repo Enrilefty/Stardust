@@ -19,8 +19,8 @@ def check(ok, text):
 raw = open(path, "rb").read()
 h, kings, last = struct.unpack("<I", raw[8:12])[0], list(raw[12:44]), raw[47]
 counts = raw[:8] in (b"SDNNUE11", b"SDNNUE12")
-mid = raw[51] if raw[:8] == b"SDNNUE12" else -1
-deep = counts or raw[:8] == b"SDNNUE10"
+mid = raw[51] if raw[:8] in (b"SDNNUE12", b"SDNNUE13") else -1
+deep = counts or raw[:8] in (b"SDNNUE10", b"SDNNUE13")
 clash, l4 = (last, 0) if deep or raw[:8] == b"SDNNUE09" else (0, last)
 blocks, panels, pool = (raw[48], max(raw[49], 1), max(raw[50], 1)) if deep else (0, 1, 1)
 T.NOVA, T.NOVA_L2, T.NOVA_L3 = True, raw[45], raw[46]
