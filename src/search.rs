@@ -178,7 +178,9 @@ pub struct Searcher {
     /// Set while thinking on the opponent's time: time limits wait until it clears.
     pub ponder: Arc<AtomicBool>,
     pondering: bool,
-    history: Box<[[[i32; 64]; 64]; 2]>,
+    history: Box<[[[[i32; 64]; 64]; 4]; 2]>,
+    /// The squares the opponent attacks at each ply.
+    danger: [Danger; MAX_PLY + 2],
     /// How well captures have done, by moving piece, target square and victim.
     captures: Vec<i16>,
     /// How well a move follows the one played one or two plies earlier.
@@ -306,7 +308,8 @@ impl Searcher {
             stop: Arc::new(AtomicBool::new(false)),
             ponder: Arc::new(AtomicBool::new(false)),
             pondering: false,
-            history: Box::new([[[0; 64]; 64]; 2]),
+            history: Box::new([[[[0; 64]; 64]; 4]; 2]),
+            danger: [Danger::default(); MAX_PLY + 2],
             captures: vec![0; PLACES * 6],
             follow: filled(2 * PLACES * PLACES, 0),
             correction: vec![[0; 2]; CORRECTIONS * CORRECTION_SIZE],
@@ -359,7 +362,7 @@ impl Searcher {
     }
 
     fn clear_history(&mut self) {
-        *self.history = [[[0; 64]; 64]; 2];
+        *self.history = [[[[0; 64]; 64]; 4]; 2];
         self.captures.fill(0);
         self.follow.fill(0);
         self.by_pawns.fill(0);
@@ -878,6 +881,15 @@ impl Searcher {
         self.quiet_tables(board, ply).score(board, m)
     }
 
+    /// Notes which squares the opponent attacks, if anything asks.
+    #[inline]
+    fn look_around(&mut self, board: &Board, ply: usize) {
+        let k = &self.knobs;
+        if k.split != 0.0 || k.flee != 0.0 || k.blunder != 0.0 {
+            self.danger[ply] = Danger::of(board, k.split != 0.0);
+        }
+    }
+
     /// The parts of the history tables that matter at this node.
     fn quiet_tables(&self, board: &Board, ply: usize) -> QuietTables<'_> {
         let follow = |back| {
@@ -895,6 +907,7 @@ impl Searcher {
             (k.hroot != 0.0 && ply < ROOT_PLIES).then(|| &self.near_root[ply * 4096..][..4096]);
         QuietTables {
             plain: &self.history[board.stm.idx()],
+            danger: self.danger[ply],
             follow: [follow(1), follow(2)],
             more: [far(4), far(6), pawns, near],
             knobs: k,
@@ -1032,6 +1045,7 @@ impl Searcher {
             self.evaluate(board, ply)
         };
         self.evals[ply] = if in_check { -INF } else { eval.score };
+        self.look_around(board, ply);
         let improving = !in_check && ply >= 2 && eval.score > self.evals[ply - 2];
         // A quiet move that improved its side's score earns credit at once, and one that
         // hurt it a penalty, whatever the search below goes on to say.
@@ -1041,7 +1055,8 @@ impl Searcher {
             if !m.is_none() && self.places[ply - 1] != NO_PLACE {
                 let gain = -(eval.score + self.evals[ply - 1]) as f32 - k.gainzero;
                 let bonus = ((gain * k.gain) as i32).clamp(-600, 600);
-                let h = &mut self.history[1 - board.stm.idx()][m.from().idx()][m.to().idx()];
+                let h = &mut self.history[1 - board.stm.idx()][self.danger[ply - 1].class(m)]
+                    [m.from().idx()][m.to().idx()];
                 *h += bonus - *h * bonus.abs() / HISTORY_MAX;
             }
         }
@@ -1053,6 +1068,20 @@ impl Searcher {
             if reduced >= 2 && delta < 0 {
                 depth += 1;
             } else if !pv_node && depth >= 2 && delta > (SCALE * 60.0) as i32 {
+                depth -= 1;
+            }
+        }
+        // Nothing has happened for a while: this line needs less attention.
+        let span = k.calm as usize;
+        if span > 0 && !pv_node && !in_check && excluded.is_none() && depth >= 3 && ply >= span {
+            let (mut low, mut high, mut known) = (eval.score, eval.score, true);
+            for back in 1..=span {
+                let e = self.evals[ply - back];
+                known &= e != -INF;
+                let e = if back % 2 == 1 { -e } else { e };
+                (low, high) = (low.min(e), high.max(e));
+            }
+            if known && (high - low) as f32 * depth as f32 <= k.calmband * SCALE {
                 depth -= 1;
             }
         }
@@ -1363,8 +1392,16 @@ impl Searcher {
             let trust = (e.depth as f32 + 1.0).max(0.0) / depth as f32;
             (gain as f32 * k.lookw * trust.min(1.0)) as i32
         };
-        let mut picker =
-            Picker::new(&moves, |m| self.order(board, m, tt_move, &killers, &quiets) + known(m));
+        let sight = (k.checks > 0.0 && depth >= 2).then(|| board.check_info());
+        let mut picker = Picker::new(&moves, |m| {
+            let mut s = self.order(board, m, tt_move, &killers, &quiets) + known(m);
+            if let Some(info) = &sight {
+                if m.is_quiet() && board.gives_check(m, info) && board.see_ge(m, 0) {
+                    s += k.checks as i32;
+                }
+            }
+            s
+        });
         let original_alpha = alpha;
         let (mut best, mut best_move) = (-INF, Move::NONE);
         let (mut tried, mut n_tried) = ([Move::NONE; 64], 0);
@@ -1702,7 +1739,7 @@ impl Searcher {
         let row = pawn_row(board);
         for (q, delta) in tried.iter().map(|&q| (q, -malus)).chain([(m, bonus)]) {
             let bonus = delta.abs();
-            let h = &mut self.history[us][q.from().idx()][q.to().idx()];
+            let h = &mut self.history[us][self.danger[ply].class(q)][q.from().idx()][q.to().idx()];
             *h += delta - *h * bonus / HISTORY_MAX;
             let place = Self::place(board, q);
             for back in 1..=2 {
@@ -1740,7 +1777,8 @@ impl Searcher {
         }
         let m = self.quieted[at];
         let bonus = (self.pruning.bonus(depth) as f32 * self.knobs.prior) as i32;
-        let h = &mut self.history[1 - board.stm.idx()][m.from().idx()][m.to().idx()];
+        let h = &mut self.history[1 - board.stm.idx()][self.danger[ply - 1].class(m)]
+            [m.from().idx()][m.to().idx()];
         *h += bonus - *h * bonus / HISTORY_MAX;
         for back in 1..=2 {
             if let Some(i) = self.follow_slot(at, back, place) {
@@ -1828,6 +1866,7 @@ impl Searcher {
         }
         let tt_move = entry.map_or(Move::NONE, |e| e.mv);
         let killers = [Move::NONE; 2];
+        self.look_around(board, ply);
         let quiets = self.quiet_tables(board, ply);
         let mut picker = Picker::new(&moves, |m| self.order(board, m, tt_move, &killers, &quiets));
         let mut best_move = Move::NONE;
@@ -1894,8 +1933,45 @@ impl Searcher {
 }
 
 /// The history tables' rows for one node: by square, and after each of the last two moves.
+/// What the side not to move attacks.
+#[derive(Clone, Copy, Default)]
+struct Danger {
+    /// Every attacked square (empty when the history is not split).
+    any: u64,
+    /// Squares attacked by something cheaper than each kind of piece, pawn to queen.
+    cheaper: [u64; 5],
+}
+
+impl Danger {
+    fn of(board: &Board, split: bool) -> Self {
+        let (them, occ) = (!board.stm, board.occ());
+        let spread = |kind: Kind, attacks: &dyn Fn(Square) -> u64| {
+            Squares(board.bb(them, kind)).fold(0, |all, s| all | attacks(s))
+        };
+        let pawns = spread(Kind::Pawn, &|s| crate::attacks::pawn(them, s));
+        let minors = pawns
+            | spread(Kind::Knight, &|s| crate::attacks::knight(s))
+            | spread(Kind::Bishop, &|s| crate::attacks::bishop(s, occ));
+        let rooks = minors | spread(Kind::Rook, &|s| crate::attacks::rook(s, occ));
+        let any = if split {
+            rooks
+                | spread(Kind::Queen, &|s| crate::attacks::queen(s, occ))
+                | crate::attacks::king(board.king(them))
+        } else {
+            0
+        };
+        Danger { any, cheaper: [0, pawns, pawns, minors, rooks] }
+    }
+
+    #[inline(always)]
+    fn class(&self, m: Move) -> usize {
+        (self.any >> m.from().idx() & 1) as usize * 2 + (self.any >> m.to().idx() & 1) as usize
+    }
+}
+
 struct QuietTables<'a> {
-    plain: &'a [[i32; 64]; 64],
+    plain: &'a [[[i32; 64]; 64]; 4],
+    danger: Danger,
     follow: [Option<&'a [i16; PLACES]>; 2],
     /// The same for four and six moves back, by pawn structure, and near the root.
     more: [Option<&'a [i16]>; 4],
@@ -1908,13 +1984,26 @@ impl QuietTables<'_> {
         let place = Searcher::place(board, m);
         let after = |t: Option<&[i16; PLACES]>| t.map_or(0, |t| t[place] as i32);
         let k = self.knobs;
-        let mut s = self.plain[m.from().idx()][m.to().idx()] as f32 * k.hsq
+        let mut s = self.plain[self.danger.class(m)][m.from().idx()][m.to().idx()] as f32 * k.hsq
             + after(self.follow[0]) as f32 * k.h1
             + after(self.follow[1]) as f32 * k.h2;
         for (t, w) in self.more[..3].iter().zip([k.h4, k.h4 * 0.5, k.hpawn]) {
             s += t.map_or(0.0, |t| t[place] as f32 * w);
         }
         s += self.more[3].map_or(0.0, |t| t[m.from().idx() * 64 + m.to().idx()] as f32 * k.hroot);
+        if k.flee != 0.0 || k.blunder != 0.0 {
+            // What a cheaper attacker would win: about the difference in value, never less
+            // than a pawn.
+            let kind = board.kind_at(m.from()).map_or(0, |k| k.idx());
+            let cheaper = self.danger.cheaper[kind.min(4)];
+            let stake = [0.0, 200.0, 200.0, 300.0, 600.0, 0.0][kind];
+            if cheaper >> m.from().idx() & 1 != 0 {
+                s += stake * k.flee;
+            }
+            if cheaper >> m.to().idx() & 1 != 0 {
+                s -= stake * k.blunder;
+            }
+        }
         s as i32
     }
 }

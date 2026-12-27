@@ -95,6 +95,18 @@ knobs! {
     lookw = 30.0,
     lookonly = 0.0,
     lookcut = 0.0,
+    /// Attack awareness. 1: the history by square is kept apart for moves that leave or enter
+    /// an attacked square. Points for each centipawn saved by a piece that leaves a square where
+    /// a cheaper piece attacks it, and lost by one that enters such a square.
+    split = 0.0,
+    flee = 0.0,
+    blunder = 0.0,
+    /// Ordering points for a quiet move that gives check without losing material.
+    checks = 0.0,
+    /// Where the static score stayed within a band over this many plies (0: off), a node is
+    /// searched a ply shallower; the band in centipawns, divided by the depth.
+    calm = 0.0,
+    calmband = 60.0,
     /// The part of a ply lost in rounding a reduction is carried down the line (0: forgotten).
     carry = 0.0,
     /// A quiet remembered move that refutes the position from the table gets its history reward.
