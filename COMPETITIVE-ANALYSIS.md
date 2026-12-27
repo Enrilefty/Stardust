@@ -1,10 +1,10 @@
 # Competitive analysis
 
-What the strongest chess engines do, what is unusual in each, and what Stardust can learn from them. Written on 27 December 2026.
+What the strongest chess engines do, what is unusual in each, and what Stardust can learn from them. Written on 27 December 2026; second, deeper reading of the source code on 28 December.
 
 **The rule for using this file: ideas only.** Most of these engines are under the GPL or AGPL and Stardust is MIT, so no code, tuned number, network or evaluation is taken from any of them, MIT ones included. We read, understand why something works, then design and measure our own.
 
-**How it was made.** The list is the 35 different engines on a CCRL 40/15 page (4 CPU and 1 CPU entries, late December 2026). For 30 of them we read the public repository: the authors' notes, the network layout and the comments and selected parts of the search, not every line. Four are closed (Torch, Dragon, Fritz, Ginkgo), so only published statements are used. For SugaR AI we found old forks but not the current source. "Measured" means the engine's own author measured it, in that engine. A gain there is not a gain here.
+**How it was made.** The list is the 35 different engines on a CCRL 40/15 page (4 CPU and 1 CPU entries, late December 2026). For 30 of them we read the public repository: the authors' notes, the network layout and the comments and selected parts of the search. On 28 December we went back to the search code of all 30: the main search function of Stockfish, Reckless and PlentyChess in full, most of it for Viridithas and Cinder, the rules and comments of 19 others, and only notes or keyword searches for ShashChess, Gaia, Coda, Triumviratus, Tony and Hobbes's helpers. Not every line of every engine. Four are closed (Torch, Dragon, Fritz, Ginkgo), so only published statements are used. For SugaR AI we found old forks but not the current source. "Measured" means the engine's own author measured it, in that engine. A gain there is not a gain here.
 
 ## The short version
 
@@ -78,7 +78,7 @@ Two small network outputs estimate how far a short search will land *below* and 
 
 ### 3. Know which pieces are attacked (Coda, Reckless, Viridithas, Stormphrax and others)
 
-Move history is kept separately for moves that leave or enter an attacked square, and escaping an attack gets a bonus. Our search has nothing of the kind.
+Move history is kept separately for moves that leave or enter an attacked square, and escaping an attack gets a bonus. We tried it on 27 December in our own form: separate history for moves that leave or enter an attacked square gave a tree of ×0.94 ± 6%, not a clear saving, and points for escaping an attack gave ×1.03. Both are off.
 
 ### 4. Credit a quiet move for the score change it causes (Alexandria, Reckless, PlentyChess, Astra)
 
@@ -95,9 +95,33 @@ If the evaluation has stayed within a narrow band for several plies, search one 
 
 ### 7. See a repetition coming (most of the top engines)
 
-A small table tells at once whether the side to move can repeat a position, so the draw is seen a move earlier. Stardust only notices once the position has been repeated.
+A small table tells at once whether the side to move can repeat a position, so the draw is seen a move earlier. An early version of ours lost 12.3 ± 10.6 Elo in December (branch `cycle`). A new one is in the main search since 27 December and seems to save about 5% of the positions to depth 15 (5.6 ± 5.0%), so it is on probation.
 
-### 8. Useful failures
+### 8. Found in the second reading: rules we had never tried
+
+Each is described as an idea; the versions we test are our own, with our own numbers.
+
+| Idea | Seen in | Why it may help us |
+|---|---|---|
+| A null move that *almost* reaches beta: search the node one ply shallower | Stockfish, Stormphrax, Hobbes, Caissa | A real move is usually better than passing, so the node probably fails high anyway |
+| A stored result may end a node only if it fits the kind of node expected there, unless many plies are left | Stockfish, Reckless, Astra, Obsidian, Alexandria, Integral, Cinder | Protects quality: a surprising result deserves a look |
+| The *first* move is reduced too at expected cut nodes with no remembered move | Stockfish, Reckless | We only reduce from the third move on. Most of our full searches have no remembered move |
+| One ply less when the stored search is much shallower than the one asked for | Viridithas, Hobbes, Tarnished, PlentyChess, Devre, Clover and others | We do it only when there is no remembered move at all |
+| ProbCut goes shallower the more the capture wins | Reckless, Viridithas | Same proof, less work |
+| No null move when a stored result already says it will fail | Viridithas, in another form Reckless | Saves a search that is known to be useless |
+| Giving up on hopeless nodes at any depth, with a margin that grows with the square of the depth | Reckless; Stockfish at any depth | We stop at 3 plies |
+| More reduction when the stored score is already at or below alpha | Reckless, PlentyChess | The node is likely to fail low |
+| "The score is rising" counts only if none of our pieces hangs | Berserk, Caissa, PlentyChess, pawnocchio, Integral | A rising score means less when we are about to lose a piece |
+| A stored score one ply too shallow still counts if it is far beyond the bound | Coda | Saves shallow work, where we are still behind Stockfish |
+| In quiescence, a capture must win back what is missing to alpha | Stockfish | Fewer hopeless captures |
+| A refutation by several moves also teaches the score corrections | Stockfish, PlentyChess | More to learn from, at no cost |
+| A coming repetition teaches the corrections | Viridithas, Integral | The evaluation was wrong if a losing side can force a draw |
+| Depth counted in fractions of a ply | Cinder (decimals), PlentyChess and Icarus (hundredths or similar) | Small reductions add up instead of being rounded away. Our own version of carrying the rest (`carry`) lost clearly on 27 December |
+| A learned table for how conditions act *together* on a reduction | Hobbes, Tarnished, pawnocchio, Gaia, Cinder | Our reductions only add conditions one by one. It fits our own tools for learning from search logs |
+
+**Two warnings from Coda's notes,** which record tests of rules everyone uses: history-based pruning lost 7 to 9 Elo in three different forms, because history was already used in ordering and reductions; and its losing-capture pruning (−26 without it), hindsight (−18) and exchange pruning of moves (−17) were the ones that mattered most.
+
+### 9. Useful failures
 
 - Triumviratus tried long-term plans in the search (−8.5 ± 8.7 in one form) and knight outposts in the ordering (+0.2 ± 3.9). The network already knew most of it.
 - Triumviratus removed a cleverer history update: its gain was within the noise and it cost 1% of the time.
@@ -149,6 +173,23 @@ A penalty that keeps more neurons silent, so that more work is skipped, was wort
 | Testers play many games at once: up to 10 on an i9-10900, 7 on an 8-core machine | Forum posts from 2022, so possibly out of date |
 
 **Not known:** the testers' present machines, whether they use large memory pages, and how they end drawn or lost games early. We found no list.
+
+### How CCRL turns games into a rating
+
+Read on 28 December: [Bayeselo](https://www.remi-coulom.fr/Bayesian-Elo/) by Rémi Coulom, and nine topics of the [CCRL forum](https://kirill-kryukov.com/chess/discussion-board/viewforum.php?f=7) (its first two pages of 64). The forum names Bayeselo for the Chess960 list; we did not find a statement for the main list on the pages we read.
+
+| Fact | Source | What it means for us |
+|---|---|---|
+| Win, draw and loss each get a chance from the rating difference, the advantage of White (about 33 Elo) and how likely draws are (about 97) | Bayeselo's page | A draw against a stronger engine helps, one against a weaker engine costs. The rating is fitted to all games at once |
+| Ratings are pulled together at first: 10 wins out of 10 give only 169 Elo, where one win gives 41 | Bayeselo's page | The first rating of a strong new engine can be too low. It settles with more games, not with better play |
+| About 30 games for a pair of engines, up to 100; opponents more than about 400 Elo apart are avoided | [Testing conditions](https://kirill-kryukov.com/chess/discussion-board/viewtopic.php?t=1486) | Opponents will be near our own strength. Scoring well against engines of 3300 to 3600 matters more than crushing weak ones |
+| At least 200 games for a version to be in the "pure" list | [Update topic](https://kirill-kryukov.com/chess/discussion-board/viewtopic.php?t=2808) (a post of 2010) | A new version starts from zero: submit seldom, and only when clearly stronger |
+| General books of at most 12 moves a side, own book and learning off, no thinking on the opponent's time | Testing conditions | Test from varied openings, never from the start position only |
+| Windows programs with AVX2; 256 MB hash and one core as defaults are welcome | [How to get tested](https://kirill-kryukov.com/chess/discussion-board/viewtopic.php?t=11975) | 2.0.0 already has these defaults |
+| A one-line answer says engines "built around Stockfish" are no longer tested in the Amateur Series; AI-assisted engines are welcome | [Amateur Series](https://kirill-kryukov.com/chess/discussion-board/viewtopic.php?t=19511) | Our rule of taking no code pays off here too |
+| There is another engine called **Stardust Quasar**, already tested there | [Our topic](https://kirill-kryukov.com/chess/discussion-board/viewtopic.php?t=19603) | Our next submission must make clear which Stardust it is |
+
+**What "optimising for CCRL" therefore means:** strength at about 15 minutes for 40 moves on one core with 256 MB, on an AVX2 processor shared with other games, against engines within 400 Elo, from ordinary openings. There is no trick in the rating formula to exploit.
 
 ### Where the edge could be
 
