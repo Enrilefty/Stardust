@@ -2,7 +2,7 @@
 
 Money for Stardust comes from its community, so every payment is written down here: before it is made as a plan, afterwards with what it really cost and what it bought. Payments are made by the author.
 
-**On 27 December RunPod's balance is $25.93:** $0.93 left from the first run, and $25.00 paid in since. A test of up to $5 starts that evening (plan below).
+**On 27 December RunPod's balance is $25.93:** $0.93 left from the first run, and $25.00 paid in since. A test planned at up to $5 started that evening; the author then raised the budget to $10 for all of it (plan below).
 
 **The first run: $10.00 paid in, $9.07 of it used, $0.93 left** (RunPod's own balance, 26 December, 23:15 IST). All three trainings are finished, copied and checked. The machine was deleted the same evening, with the 2.0 billion prepared positions on its disk; preparing them again took 1.9 hours and $0.67 the first time.
 
@@ -11,7 +11,7 @@ Money for Stardust comes from its community, so every payment is written down he
 | Date | Paid to | For | Planned | Actual | Result |
 |---|---|---|---:|---:|---|
 | 2026-12-25 | RunPod | Deposit for one RTX 4090 for about 20 hours: Basic, Doubletake and Mentor trained on the same data, Basic for longer | $10.00; about $9.20 of it used | $10.00 paid in; $9.07 used | Three rented machines had cards that could not compute (CUDA error 999) and were deleted within two minutes each; the fourth works, rented 25 December 21:52 IST |
-| 2026-12-27 | RunPod | Deposit; first use: the test of a 10,240-neuron network (plan below) | up to $5.00 of it for the test | $25.00 paid in | running |
+| 2026-12-27 | RunPod | Deposit; first use: the test of a 10,240-neuron network (plan below) | up to $10.00 of it for the test | $25.00 paid in | running |
 
 Transfer and exchange fees get their own rows. Money left on an account is not spent, but cannot come back from RunPod (its deposits are not refundable), so it is noted under the payment.
 
@@ -46,6 +46,12 @@ How long this takes is not known: nobody has timed the 10,240-neuron training on
 What it decides: whether 10,240 or 4,096 neurons earn a longer training. They must reach a clearly lower error than today's design here, and then win games at equal time. Lower error alone is not success.
 
 Tested before paying: all three trainings and the engine check, tiny, on the author's computer; the data and spending-limit parts of the script in free rehearsals with an earlier, smaller network. The whole script with this network was not rehearsed on a graphics card. The author chose to start directly. The narrowing layers were tested with 2,048 neurons, not 10,240. On the author's computer the 10,240-neuron network ran at about 0.6 times Stockfish's speed, measured while the computer was busy.
+
+**Budget raised to $10 the same evening.** The comparison above needs far less than planned: the 10,240-neuron network trains at about 200,000 positions a second, so all three should cost $1 to $1.50. The author meant $5 for the 10,240-neuron network alone, so the rest is used like this:
+
+1. The comparison finishes as planned, on its own machine with its own limit of $4.50.
+2. Then the 10,240-neuron network gets a long training of its own for about $5, on more months of data, on a second machine with its own limit.
+3. What is left of the $10 goes to a longer training of one of the smaller networks, if the comparison and games show that it deserves it.
 
 ## Plan for the first paid run
 
