@@ -300,3 +300,34 @@ Two cautions. This is the whole search, not the network alone, and the engines d
 2. The same with a tenth of the positions from inside the search.
 3. Clash half 768 with 32 neurons in the first hidden layer instead of 16; and an ordinary 768 with king buckets.
 4. Error inside the search, then 400 games of the best against today's network and the ordinary 768.
+
+## Deeper, wider, and a first layer that only counts (27 December)
+
+**What others measured about depth.**
+
+- Stockfish doubled its first hidden layer from 16 to 32 neurons in SFNNv13 ([commit](https://github.com/official-stockfish/Stockfish/commit/a6d055d7e27ab3e29a42e8b94215102824760057)). It failed in fast games and passed in long ones, so thicker heads pay when there is time.
+- Viridithas ([notes](https://github.com/cosmobobak/viridithas/blob/master/notes/networkhistory.txt)) tried a third hidden layer with a skip connection (−1.3 ± 2.4 at fixed nodes, with other changes), a skip from the first layer (−10.2 ± 2.6) and 64 neurons in the second (−2.8 ± 2.4 at fixed nodes). Simply adding ordinary layers has not paid there, nor in our own three layers against two (0 ± 46).
+- In theory one more layer can be worth exponentially many neurons for some functions ([Eldan and Shamir](https://arxiv.org/abs/1512.03965)); that is a proof about constructed functions, not about chess.
+- On tables of features, networks of residual blocks rank ahead of plain stacks of layers ([Gorishniy and others](https://arxiv.org/abs/2106.11959): average rank 3.3 against 4.8 on 11 data sets). Layers that multiply two halves beat ordinary ones at equal size in Transformers ([Shazeer](https://arxiv.org/abs/2002.05202)).
+- In Hex, ten times the training compute replaced about fifteen times the search ([Jones](https://arxiv.org/abs/2104.03113)). It does not separate depth from width.
+
+So depth here comes as **gated residual blocks**, not as more plain layers: s becomes clip(s + clip(Us + b) · (Vs + c)). V starts at zero, so a block adds nothing until it has learned something. Four blocks make eight more layers, ten in all after the first. In int8 a block costs about 125 cycles a node.
+
+**A first layer that only counts.** The first layer has never needed multiplication: a move adds and subtracts rows. What costs is moving 16-bit numbers. Stockfish's documentation explains that its running sums cannot be bytes, because they would overflow ([nnue.md](https://github.com/official-stockfish/nnue-pytorch/blob/master/docs/nnue.md)). If every weight is a whole number of steps from −3 to 3 (three bits), 32 pieces add up to at most 96, and with a bias of at most 31 to 127: a byte always holds it. Each neuron has its own step size, learned. Then 2,048 neurons take the memory traffic of 1,024. With −1, 0, 1 a neuron only counts pieces for and against. Three-valued weights are known from language models ([BitNet on processors](https://arxiv.org/abs/2410.16144)); in a short search we found no chess or shogi network with a byte accumulator or such a first layer. For the later layers three values bring no speed: one instruction already multiplies and adds 16 bytes.
+
+First runs, 256 neurons, 1.8 million positions, far too few to judge: held-out error 0.00533 with ordinary weights, 0.00537 with three bits, 0.00552 with three values. The engine agrees with the trainer to 0.33 centipawns on all three.
+
+**Cost of the whole search**, cycles a node on an M2 (`scripts/speed-against-stockfish.py`; widened copies of one network, so the tree is the same):
+
+| Network | Cycles a node | Against Stockfish 19 |
+|---|---:|---:|
+| Stockfish 19 | 6,424 | 1.0x |
+| today's | 1,560 | 4.1x faster |
+| two hidden layers, 1,024 | 2,050 | 3.1x |
+| **deep 1,024**: 32, 32 and four blocks | 3,010 | 2.1x |
+| 2,048: 32 and 32 | 4,187 | 1.5x |
+| **deep 2,048** | 4,713 | 1.36x |
+
+The byte accumulator is not in the engine yet; these figures use 16-bit sums. Deep 2,048 takes three times the time of today's network, so it must judge much better to win games on a clock.
+
+**Test.** `shapes-6`: deep 1,024, the same without blocks, deep 2,048, deep 2,048 with three bits. `shapes-7`: deep 2,048 with three values, clash half 1,024, deep 1,024 without products across the sides, deep 1,024 from a second start. 400 million positions each.
