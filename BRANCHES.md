@@ -28,7 +28,7 @@ There is also a likely fault in how Nova was trained. Its first layer was copied
 | `threats`, `v3t-r2`, `threats-fast` | Extra inputs for pieces under attack; the last makes them cheaper | −11.6 ± 9.5 at 14% slower; later 10% slower, not replayed |
 | `prune-896`, `prune-768` | The least important neurons removed | −23.0 ± 12.9 and −8.9 ± 9.9: every neuron earns its cost |
 | `doubletake` | A quick look everywhere, a deeper look where unsure | **−20.0 ± 12.1** against Basic at 60+0.6, SPRT failed; about 27% slower |
-| `mentor` | A transformer asked at a few positions | Best error of all, but **−45.5 ± 17.8** against Basic at 60+0.6, SPRT failed |
+| `mentor` | A transformer asked at a few positions | Best error of all, but **−45.5 ± 17.8** against Basic at 60+0.6, SPRT failed; level with Doubletake (−1.7 ± 11.3, 842 games) |
 | `lab` | The trainers and paid-machine scripts | Working branch |
 | `deep-net` | Trainer for two or three hidden layers | Running |
 
