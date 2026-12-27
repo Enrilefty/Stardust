@@ -239,6 +239,35 @@ Three dials instead of dozens of thresholds. P is measured, so a new network nee
 - All of the first hidden layer's neurons and 99% of the second's work. The same check fails the networks trained before the fix (44 to 54%).
 - Rounding the weights changes the loss by less than 2% either way.
 
-Search speed on an M2, time a position against today's network, 36 to 49 positions of 60,000 nodes, best of three: 768 flat +6%, 768 with 16 king buckets +25%, 1024 flat +17%, 1024 with king buckets +28%. The two 768 networks are barely trained and their trees differ, so take these as rough. Leaving king buckets out makes the file 13 times smaller, and at 400 million positions the flat 1024 network also had the lower error (0.00242 against 0.00248).
+Search cost on an M2 is in the table of the next section. (A first figure here, +6% for 768, came from barely trained networks whose trees differ, and was wrong.) Leaving king buckets out makes the file 13 times smaller, and at 400 million positions the flat 1024 network also had the lower error (0.00242 against 0.00248).
 
 The trainer now reads one entry a piece instead of one a square, with the same loss and gradients.
+
+## Products across the two sides: the clash network (27 December)
+
+![The clash network](assets/paper/clash.png)
+
+An NNUE keeps two first layers, the board as each side sees it. Networks with hidden layers multiply the low half of a side's neurons by the high half **of the same side**, then put the two results next to each other. So a product can say "I have this and that", but never "I have this while they have that": the sides first meet in the 16 neurons, which can only add them up.
+
+The clash network also multiplies the low half of each side by the high half **of the other**. The first layer, the costly part to widen, is reused. Two forms:
+
+- **Half**: half of the pairs stay within a side, half cross. As many products as an ordinary network of the same width, so the same cost.
+- **All**: both kinds for every neuron, twice the products. At 512 wide it costs what an ordinary 768 costs.
+
+File format SDNNUE09, `--clash 2` and `--clash 1` in the trainer. Trainer and engine agree to 0.28 centipawns on 4,500 search positions (`scripts/verify_net.py`).
+
+| Network, no king buckets | Products | Cycles a searched position, against today's | File |
+|---|---:|---:|---:|
+| today's (no hidden layers, 1024) | – | 0% | 12.7 MB |
+| ordinary, 1024 | 1024 | +35% | 1.9 MB |
+| ordinary, 768 | 768 | +17% | 1.5 MB |
+| **clash half, 768** | 768 | not measured apart: the same work as ordinary 768 | 1.5 MB |
+| clash all, 768 | 1536 | +41% | 1.7 MB |
+| ordinary, 512 | 512 | −2% | 1.0 MB |
+| **clash all, 512** | 1024 | +16% | 1.1 MB |
+
+Three middlegames, 150,000 positions each, best of eight, cycles counted by the processor (`scripts/cycles.py`). The networks are narrowed copies of one trained network; in the "all" rows the crossed products weigh nothing, so the tree is that of the ordinary network and only the cost differs.
+
+**Prior work.** The documentation of Stockfish's trainer, its feature-transformer code, the multi-layer example of the bullet trainer and the Chess Programming Wiki all describe products within a side followed by putting the sides next to each other; none has a product across them. Multiplying two views of the same input is old in general (bilinear and factorisation models). Not finding it in these places does not prove that no engine has tried it.
+
+**Not known yet: whether it plays better.** The first runs, 0.6 million positions, are far too small to judge. `shapes-6` trains clash half 768, clash all 768, clash all 512 and a 768 with king buckets on the same 400 million positions as `shapes-5`, which has the ordinary 768 and 512. The error inside the search and then games decide.
