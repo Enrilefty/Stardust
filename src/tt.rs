@@ -65,11 +65,12 @@ impl Packed {
     }
 }
 
-/// Eight entries filling one cache line, so a probe costs one memory access and a
-/// new result can replace the least useful of eight instead of whatever was there.
+/// Four entries within one cache line, so a probe costs one memory access and a new
+/// result can replace the least useful of four instead of whatever was there. Looking
+/// through eight cost Intel processors 4% of the whole search.
 #[derive(Default)]
-#[repr(align(64))]
-struct Bucket([AtomicU64; 8]);
+#[repr(align(32))]
+struct Bucket([AtomicU64; 4]);
 
 pub struct Table {
     buckets: Lines<Bucket>,
