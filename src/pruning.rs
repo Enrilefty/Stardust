@@ -104,7 +104,7 @@ impl Pruning {
     }
 
     /// How many plies to reduce a late move, before limiting to the depth.
-    pub fn reduction(&self, c: &Context) -> i32 {
+    pub fn reduction(&self, c: &Context) -> f32 {
         let w = &self.0;
         let when = |b: bool, i: usize| if b { 0.2 * w[i] } else { 0.0 };
         let change = 0.15 * w[0]
@@ -120,7 +120,7 @@ impl Pruning {
             + when(c.tt_capture, 10)
             + when(!c.quiet, 11)
             + when(!c.tt_move, 12);
-        (c.baseline() + change) as i32
+        c.baseline() + change
     }
 
     /// Quiet moves after this many are skipped.
@@ -245,7 +245,7 @@ mod tests {
                 assert!(p.reaches(last, rule) && !p.reaches(last + 1, rule));
             }
             let c = Context { depth, index: 9, quiet: true, tt_move: true, ..Default::default() };
-            assert_eq!(p.reduction(&c), c.baseline() as i32);
+            assert_eq!(p.reduction(&c), c.baseline());
         }
     }
 

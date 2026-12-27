@@ -111,6 +111,10 @@ pub struct Searcher {
     evals: [i32; MAX_PLY + 2],
     /// The late-move reduction each node was searched with (0 if none).
     reductions: [i32; MAX_PLY + 2],
+    /// The part of a ply by which the line to each node is still owed a reduction.
+    owed: [f32; MAX_PLY + 2],
+    /// The move played at each ply.
+    played: [Move; MAX_PLY + 2],
     acc: Vec<Accumulator>,
     refresh: RefreshCache,
     /// Boards on the current line, and which of them have an accumulator.
@@ -160,6 +164,16 @@ fn from_tt(score: i32, ply: usize) -> i32 {
     }
 }
 
+/// Trial settings, from the environment: OWN=carry,base,gain,judge
+fn own(i: usize) -> f32 {
+    static V: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
+    let v = V.get_or_init(|| {
+        let text = std::env::var("OWN").unwrap_or_default();
+        text.split(',').filter_map(|x| x.parse().ok()).collect()
+    });
+    v.get(i).copied().unwrap_or(0.0)
+}
+
 impl Searcher {
     pub fn new(hash_mb: usize, evaluator: Evaluator) -> Self {
         Searcher {
@@ -184,6 +198,8 @@ impl Searcher {
             root_depth: 0,
             evals: [0; MAX_PLY + 2],
             reductions: [0; MAX_PLY + 2],
+            owed: [0.0; MAX_PLY + 2],
+            played: [Move::NONE; MAX_PLY + 2],
             acc: vec![Accumulator::default(); MAX_PLY + 2],
             refresh: RefreshCache::default(),
             line: vec![Board::startpos(); MAX_PLY + 2],
@@ -411,6 +427,7 @@ impl Searcher {
         self.aborted = false;
         self.killers = [[Move::NONE; 2]; MAX_PLY + 2];
         self.excluded = [Move::NONE; MAX_PLY + 2];
+        self.owed = [0.0; MAX_PLY + 2];
         self.keys = history.to_vec();
         self.keys.push(board.hash);
         let owner = self.evaluator.network().map_or(0, |n| n as *const _ as usize);
@@ -720,6 +737,18 @@ impl Searcher {
         };
         self.evals[ply] = if in_check { -INF } else { eval.score };
         let improving = !in_check && ply >= 2 && eval.score > self.evals[ply - 2];
+        // A quiet move that improved its side's score earns credit at once, and one that
+        // hurt it a penalty, whatever the search below goes on to say.
+        if own(2) > 0.0 && ply > 0 && !in_check && excluded.is_none() && self.evals[ply - 1] != -INF
+        {
+            let m = self.played[ply - 1];
+            if m.is_quiet() && !m.is_none() {
+                let gain = -(eval.score + self.evals[ply - 1]);
+                let bonus = ((gain as f32 * own(2)) as i32).clamp(-600, 600);
+                let h = &mut self.history[1 - board.stm.idx()][m.from().idx()][m.to().idx()];
+                *h += bonus - *h * bonus.abs() / HISTORY_MAX;
+            }
+        }
         // Hindsight: the parent reduced this node, and the static scores now say
         // whether that move turned out better or worse for it than expected.
         let reduced = self.reductions[ply];
@@ -775,6 +804,8 @@ impl Searcher {
                 next.make_null();
                 self.prefetch(next.hash);
                 self.places[ply] = NO_PLACE;
+                self.played[ply] = Move::NONE;
+                self.owed[ply + 1] = self.owed[ply];
                 self.enter(&next, ply);
                 let saved = std::mem::replace(&mut self.killers[ply + 1][0], NULL_MARK);
                 let s = -self.negamax(&next, -beta, -beta + 1, depth - r, ply + 1, !cut_node);
@@ -813,6 +844,7 @@ impl Searcher {
                 let mut next = *board;
                 next.make_move(m);
                 self.places[ply] = Self::place(board, m);
+                self.played[ply] = m;
                 self.enter(&next, ply);
                 let mut s = -self.quiesce(&next, -probcut, -probcut + 1, ply + 1);
                 if s >= probcut {
@@ -852,16 +884,43 @@ impl Searcher {
             }
             let quiet = m.is_quiet();
             let mut history = None;
+            let judged = if own(3) > 0.0 && quiet && index >= 2 && depth >= 3 {
+                let h = self.quiet_history(board, m, ply);
+                history = Some(h);
+                let ctx = Context {
+                    depth,
+                    index,
+                    pv: pv_node,
+                    cut_node,
+                    improving,
+                    quiet,
+                    in_check,
+                    killer: killers.contains(&m),
+                    tt_move: !tt_move.is_none(),
+                    tt_capture: tt_move.is_capture(),
+                    good_see: quiet,
+                    history: h,
+                    margin: eval.score - alpha,
+                    uncertainty: eval.uncertainty,
+                    ..Default::default()
+                };
+                let less = self.pruning.reduction(&ctx) + self.owed[ply];
+                (depth - (own(3) * less.max(0.0)) as i32).max(1)
+            } else {
+                depth
+            };
             if ply > 0
                 && best > -MATE_BOUND
                 && !in_check
                 && !board.gives_check(m, checks.get_or_insert_with(|| board.check_info()))
             {
                 if quiet
-                    && self.pruning.reaches(depth, 2)
-                    && (index as i32 > self.pruning.move_count(depth, improving)
+                    && (self.pruning.reaches(depth, 2)
+                        && index as i32 > self.pruning.move_count(depth, improving)
                         || !pv_node
-                            && eval.score + self.pruning.futility(depth, eval.uncertainty) <= alpha)
+                            && self.pruning.reaches(judged, 2)
+                            && eval.score + self.pruning.futility(judged, eval.uncertainty)
+                                <= alpha)
                 {
                     // Neither reason goes away, so every quiet move left goes at once,
                     // except those that give check.
@@ -921,7 +980,9 @@ impl Searcher {
                 history = Some(self.quiet_history(board, m, ply));
             }
             self.places[ply] = Self::place(board, m);
+            self.played[ply] = m;
             self.enter(&next, ply);
+            self.owed[ply + 1] = self.owed[ply];
             let new_depth = depth - 1 + extension;
             let mut s;
             if index == 0 {
@@ -947,12 +1008,21 @@ impl Searcher {
                         margin: eval.score - alpha,
                         uncertainty: eval.uncertainty,
                     };
-                    r = self.pruning.reduction(&ctx).clamp(0, (new_depth - 1).max(0));
+                    let whole = self.pruning.reduction(&ctx);
+                    if own(0) > 0.0 {
+                        // What rounding leaves over is owed further down the line, not forgotten.
+                        let wanted = (whole + own(1) + self.owed[ply]).max(0.0);
+                        r = (wanted as i32).min((new_depth - 1).max(0));
+                        self.owed[ply + 1] = (wanted - r as f32).min(1.0);
+                    } else {
+                        r = (whole as i32).clamp(0, (new_depth - 1).max(0));
+                    }
                 }
                 self.reductions[ply + 1] = r.max(0);
                 s = -self.negamax(&next, -alpha - 1, -alpha, new_depth - r, ply + 1, true);
                 self.reductions[ply + 1] = 0;
                 if s > alpha && r > 0 {
+                    self.owed[ply + 1] = self.owed[ply];
                     s = -self.negamax(&next, -alpha - 1, -alpha, new_depth, ply + 1, !cut_node);
                 }
                 if s > alpha && s < beta {
@@ -1168,6 +1238,7 @@ impl Searcher {
             let mut next = *board;
             next.make_move(m);
             self.places[ply] = Self::place(board, m);
+            self.played[ply] = m;
             self.enter(&next, ply);
             let s = -self.quiesce(&next, -beta, -alpha, ply + 1);
             self.keys.pop();
