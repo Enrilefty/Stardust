@@ -1,0 +1,100 @@
+//! Search features under test, each off (or as today) at its default value. Set them with the UCI
+//! option `Knobs`, as `name:value;name:value`. A feature that earns its place moves into the
+//! search proper; the rest are deleted.
+
+macro_rules! knobs {
+    ($($(#[$doc:meta])* $name:ident = $default:expr,)*) => {
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        pub struct Knobs { $($(#[$doc])* pub $name: f32,)* }
+
+        impl Default for Knobs {
+            fn default() -> Self { Knobs { $($name: $default,)* } }
+        }
+
+        impl Knobs {
+            pub const NAMES: &'static [&'static str] = &[$(stringify!($name),)*];
+
+            pub fn get_mut(&mut self, name: &str) -> Option<&mut f32> {
+                match name { $(stringify!($name) => Some(&mut self.$name),)* _ => None }
+            }
+        }
+    };
+}
+
+knobs! {
+    /// Check extension: 1 everywhere, 2 on the main line only, 0 nowhere.
+    chk = 1.0,
+    /// Several moves refute: return when the shallow search reaches beta itself.
+    multi = 0.0,
+    /// Plies taken from a remembered move that is not singular: at beta, and at expected cut nodes.
+    neg = 1.0,
+    negcut = 0.0,
+    /// A third ply for a singular move this many margins beyond the double one (0: never).
+    triple = 0.0,
+    /// Shallowest depth where singular moves are looked for.
+    singfrom = 7.0,
+    /// Weights of the histories: by square, one move back, two back, four and six back, by pawns, near the root.
+    hsq = 1.0,
+    h1 = 1.0,
+    h2 = 1.0,
+    h4 = 0.0,
+    hpawn = 0.0,
+    hroot = 0.0,
+    /// Penalty for moves tried before the best one, against its bonus.
+    malus = 1.0,
+    /// Credit for the previous quiet move when nothing here beats alpha.
+    prior = 0.0,
+    /// Good captures reduced too: this much is added to their reduction (0: never reduced).
+    capred = 0.0,
+    /// More reduction when the child's own children keep failing high.
+    cutoffs = 0.0,
+    /// Less reduction for positions once on a main line.
+    ttpv = 0.0,
+    /// Less reduction where the static score has been wrong: plies for each 100 of correction.
+    corr = 0.0,
+    /// After a reduced move beats the best score by this many hundredths, search a ply deeper (0: never).
+    deeper = 0.0,
+    /// After it beats alpha by less than this over the best score, a ply shallower.
+    shallower = 0.0,
+    /// Quiet moves judged by the depth left after their reduction.
+    judge = 0.0,
+    /// Null move: plies more, only at expected cut nodes, a check by real moves from this depth.
+    nullr = 0.0,
+    nullcut = 0.0,
+    nullcheck = 0.0,
+    /// Plies fewer for later moves once one has raised alpha, at depths 3 to 12.
+    raised = 0.0,
+    /// How far cutoff scores are pulled towards beta (0 none, 0.5 halfway): static cuts, then search cuts.
+    pull = 0.0,
+    pullcut = 0.0,
+    /// One more ply less without a remembered move at expected cut nodes.
+    iircut = 0.0,
+    /// A remembered score this far above beta, up to four plies shallower, ends the node (0: never).
+    smallprob = 0.0,
+    /// Reverse futility: deeper limit (added to today's), off when the remembered move is quiet beyond depth 7.
+    rfpmore = 0.0,
+    /// Moves skipped by count at any depth.
+    countall = 0.0,
+    /// Futility raises the best score.
+    futbest = 0.0,
+    /// Quiescence: at most this many captures a node (0: all).
+    qsmax = 0.0,
+    /// A base and a slope added to every late-move reduction.
+    lmrbase = 0.0,
+    lmrhist = 0.0,
+    lmrcut = 0.0,
+    /// A quiet remembered move that refutes the position from the table gets its history reward.
+    ttcredit = 0.0,
+}
+
+impl Knobs {
+    /// Applies `name:value;name:value`.
+    pub fn apply(&mut self, text: &str) -> Result<(), String> {
+        for part in text.split(';').map(str::trim).filter(|p| !p.is_empty()) {
+            let (name, value) = part.split_once(':').ok_or(format!("not name:value: {part}"))?;
+            let value = value.parse().map_err(|_| format!("not a number: {part}"))?;
+            *self.get_mut(name).ok_or(format!("no knob {name}"))? = value;
+        }
+        Ok(())
+    }
+}

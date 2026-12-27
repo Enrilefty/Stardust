@@ -17,6 +17,8 @@ pub struct Entry {
     pub score: i16,
     pub depth: u8,
     pub bound: Bound,
+    /// Whether the position was ever on a main line.
+    pub pv: bool,
     age: u8,
 }
 
@@ -26,6 +28,7 @@ impl Entry {
             | (self.score as u16 as u64) << 16
             | (self.depth as u64) << 32
             | (self.bound as u64) << 40
+            | (self.pv as u64) << 42
             | (self.age as u64) << 48
     }
     fn unpack(x: u64) -> Self {
@@ -35,6 +38,7 @@ impl Entry {
             score: (x >> 16) as i16,
             depth: (x >> 32) as u8,
             bound,
+            pv: x >> 42 & 1 == 1,
             age: (x >> 48) as u8,
         }
     }
@@ -136,6 +140,9 @@ impl Table {
         })
     }
     pub fn put(&self, key: u64, mv: Move, score: i32, depth: i32, bound: Bound) {
+        self.put_pv(key, mv, score, depth, bound, false);
+    }
+    pub fn put_pv(&self, key: u64, mv: Move, score: i32, depth: i32, bound: Bound, pv: bool) {
         let (b, age) = (self.bucket(key), self.age.load(Relaxed));
         // The slot already holding this position, else the least useful one:
         // empty first, then entries from earlier searches, then the shallowest.
@@ -162,7 +169,8 @@ impl Table {
             return;
         }
         let mv = if mv.is_none() && same { e.mv } else { mv };
-        let new = Entry { mv, score: score as i16, depth: depth.max(0) as u8, bound, age }.pack();
+        let new =
+            Entry { mv, score: score as i16, depth: depth.max(0) as u8, bound, pv, age }.pack();
         target.check.store(key ^ new, Relaxed);
         target.data.store(new, Relaxed);
     }

@@ -119,6 +119,7 @@ pub fn run() {
                 ));
                 say("option name WorthPruneDepth type spin default 4 min 0 max 64");
                 say("option name PruningFile type string default <empty>");
+                say("option name Knobs type string default <empty>");
                 say("option name SyzygyPath type string default <empty>");
                 say("option name Clear Hash type button");
                 say("uciok");
@@ -200,6 +201,7 @@ impl Uci {
                 Ok(())
             }
             "evalfile" => Network::load(value).map(|n| s.evaluator = Evaluator::Nnue(Arc::new(n))),
+            "knobs" => s.knobs.apply(value),
             "pruningfile" => match value {
                 _ if unset => Ok(Pruning::builtin()),
                 "rules" => Ok(Pruning::RULES),
