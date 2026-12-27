@@ -80,7 +80,7 @@ pub struct Report {
 }
 
 /// Entries in each thread's evaluation cache (a power of two).
-const EVAL_CACHE: usize = 1 << 19;
+const EVAL_CACHE: usize = 1 << 18;
 pub struct Searcher {
     pub tt: Arc<Table>,
     /// Extra searchers that share the table, one per extra thread.
@@ -128,7 +128,7 @@ pub struct Searcher {
     seldepth: usize,
     aborted: bool,
     /// Raw evaluations by position hash; see `evaluate`.
-    eval_cache: Vec<u64>,
+    eval_cache: Vec<(u64, Eval)>,
     /// The network the cached scores came from (0 for the classic evaluation).
     cache_owner: usize,
 }
@@ -167,7 +167,11 @@ impl Searcher {
             helpers: Vec::new(),
             evaluator,
             pruning: Pruning::builtin(),
-            eval_cache: zeros(EVAL_CACHE),
+            eval_cache: {
+                let mut v = crate::tt::roomy(EVAL_CACHE);
+                v.resize(EVAL_CACHE, (0, Eval { score: 0, uncertainty: 0 }));
+                v
+            },
             cache_owner: usize::MAX,
             multipv: 1,
             root_skip: Vec::new(),
@@ -415,7 +419,7 @@ impl Searcher {
         self.keys.push(board.hash);
         let owner = self.evaluator.network().map_or(0, |n| n as *const _ as usize);
         if owner != self.cache_owner {
-            self.eval_cache.fill(0);
+            self.eval_cache.iter_mut().for_each(|e| e.0 = 0);
             self.cache_owner = owner;
         }
         if let Some(net) = self.evaluator.network() {
@@ -502,11 +506,11 @@ impl Searcher {
         // Positions recur through transpositions and every iteration, so raw
         // network scores are kept by hash: a hit skips the network entirely.
         let slot = board.hash as usize & (EVAL_CACHE - 1);
-        let e = match cached(self.eval_cache[slot], board.hash) {
-            Some(e) if e.uncertainty != UNKNOWN => e,
+        let e = match self.eval_cache[slot] {
+            (key, e) if key == board.hash && e.uncertainty != UNKNOWN => e,
             _ => {
                 let e = self.network_eval(board, ply);
-                self.eval_cache[slot] = to_cache(e, board.hash);
+                self.eval_cache[slot] = (board.hash, e);
                 e
             }
         };
@@ -516,12 +520,12 @@ impl Searcher {
     /// The score of `evaluate`, for quiescence, which has no use for the uncertainty.
     fn evaluate_score(&mut self, board: &Board, ply: usize) -> i32 {
         let slot = board.hash as usize & (EVAL_CACHE - 1);
-        let score = match cached(self.eval_cache[slot], board.hash) {
-            Some(e) => e.score,
-            None => {
+        let score = match self.eval_cache[slot] {
+            (key, e) if key == board.hash => e.score,
+            _ => {
                 self.sync_accumulators(ply);
                 let score = self.evaluator.score(board, &self.acc[ply]);
-                self.eval_cache[slot] = to_cache(Eval { score, uncertainty: UNKNOWN }, board.hash);
+                self.eval_cache[slot] = (board.hash, Eval { score, uncertainty: UNKNOWN });
                 score
             }
         };
@@ -1204,17 +1208,6 @@ impl QuietTables<'_> {
         let after = |t: Option<&[i16; PLACES]>| t.map_or(0, |t| t[place] as i32);
         self.plain[m.from().idx()][m.to().idx()] + after(self.follow[0]) + after(self.follow[1])
     }
-}
-
-/// An evaluation with the top 32 bits of its position's hash, in 8 bytes. Both numbers are
-/// within 16 bits: scores within `MAX_EVAL`, uncertainties far smaller.
-fn to_cache(e: Eval, hash: u64) -> u64 {
-    hash >> 32 << 32 | (e.uncertainty as u16 as u64) << 16 | e.score as u16 as u64
-}
-
-fn cached(x: u64, hash: u64) -> Option<Eval> {
-    let e = Eval { score: x as i16 as i32, uncertainty: (x >> 16) as i16 as i32 };
-    (x >> 32 == hash >> 32).then_some(e)
 }
 
 fn pawn_slot(board: &Board) -> usize {
