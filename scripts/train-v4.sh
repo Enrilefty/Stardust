@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Train the v4 network (SDNNUE05, 768 neurons a side, two hidden layers) on one rented GPU, on about
+# Train the v4 network (HIDDEN neurons a side and the head below) on one rented GPU, on about
 # five billion Leela positions that are downloaded and converted while it trains. On a fresh Ubuntu
 # machine with an NVIDIA card, a PyTorch image and 240 GB of disk:
 #
@@ -21,6 +21,9 @@ KEEP=${KEEP:-2}                    # one position in this many: about 5 billion 
 HIDDEN=${HIDDEN:-768}
 KINGS=${KINGS:-flat}               # flat, or buckets
 CLASH=${CLASH:-2}                  # products across the two sides: 0 none, 1 added, 2 half
+L2=${L2:-32}                       # neurons in the first hidden layer: 16 or 32
+BLOCKS=${BLOCKS:-4}                # gated residual blocks, two layers each
+LEVELS=${LEVELS:-0}                # first-layer weights: 0 ordinary, 3 three bits, 1 three values
 LR=${LR:-0.001}
 BATCH=${BATCH:-16384}
 EPOCH=${EPOCH:-250000000}          # between two measurements
@@ -73,7 +76,7 @@ say "${#shards[@]} shards ready"
 
 train() { # out file, trainer options
   local out=$1; shift
-  OMP_NUM_THREADS=4 python3 kaggle/train_gpu.py --arch nova --hidden "$HIDDEN" --kings "$KINGS" --clash "$CLASH" --lr "$LR" --batch "$BATCH" \
+  OMP_NUM_THREADS=4 python3 kaggle/train_gpu.py --arch nova --hidden "$HIDDEN" --kings "$KINGS" --clash "$CLASH" --l2 "$L2" --blocks "$BLOCKS" --levels "$LEVELS" --lr "$LR" --batch "$BATCH" \
     --watch "$WORK/shards/*.bin" --patience 100000 --out "$out" "$@" >> "$out.log" 2>&1
 }
 if [ ! -e "$WORK/checks/passed" ]; then

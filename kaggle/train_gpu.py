@@ -1189,7 +1189,7 @@ def main():
                              f"{state['epochs']} epochs (0 for a timed run); move it away to start afresh")
         net.load_state_dict(state["net"])
         opt.load_state_dict(state["opt"])
-        torch.set_rng_state(state["rng"])
+        torch.set_rng_state(state["rng"].cpu())
         first = state["epoch"] + 1
         used = state.get("used", 0.0)
         best, stale = state.get("best", float("inf")), state.get("stale", 0)
