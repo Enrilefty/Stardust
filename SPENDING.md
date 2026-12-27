@@ -2,7 +2,7 @@
 
 Money for Stardust comes from its community, so every payment is written down here: before it is made as a plan, afterwards with what it really cost and what it bought. Payments are made by the author.
 
-**On 27 December RunPod's balance is $25.93:** $0.93 left from the first run, and $25.00 paid in since. A test of up to $5 starts that evening (plan below).
+**On 27 December, 23:10 IST, RunPod's balance is $24.54.** It was $25.93 before that evening's test: $0.93 left from the first run and $25.00 paid in since. The test used $1.39; three compact networks are now training for at most $9 more (plan below).
 
 **The first run: $10.00 paid in, $9.07 of it used, $0.93 left** (RunPod's own balance, 26 December, 23:15 IST). All three trainings are finished, copied and checked. The machine was deleted the same evening, with the 2.0 billion prepared positions on its disk; preparing them again took 1.9 hours and $0.67 the first time.
 
@@ -11,7 +11,8 @@ Money for Stardust comes from its community, so every payment is written down he
 | Date | Paid to | For | Planned | Actual | Result |
 |---|---|---|---:|---:|---|
 | 2026-12-25 | RunPod | Deposit for one RTX 4090 for about 20 hours: Basic, Doubletake and Mentor trained on the same data, Basic for longer | $10.00; about $9.20 of it used | $10.00 paid in; $9.07 used | Three rented machines had cards that could not compute (CUDA error 999) and were deleted within two minutes each; the fourth works, rented 25 December 21:52 IST |
-| 2026-12-27 | RunPod | Deposit; first use: the test of a 10,240-neuron network (plan below) | up to $5.00 of it for the test | $25.00 paid in | running |
+| 2026-12-27 | RunPod | Deposit; first use: the test of a 10,240-neuron network (plan below) | up to $10.00 of it for the test | $25.00 paid in; $1.39 used for the test | **Did not give a stronger engine.** The 10,240-neuron network lost to v3's at equal positions (−71 ± 39 Elo) and has 0.3 times Stockfish's speed. Its long training, planned at $3, and those of the two others were cancelled. It did show what training was missing ([EXPERIMENTS.md](EXPERIMENTS.md)) |
+| 2026-12-27 | RunPod | From the same deposit: three compact networks (plan below) | up to $9.00 | running | running |
 
 Transfer and exchange fees get their own rows. Money left on an account is not spent, but cannot come back from RunPod (its deposits are not refundable), so it is noted under the payment.
 
@@ -33,7 +34,19 @@ The card and its disk cost $0.36 an hour. The split is worked out from the hours
 | Doubletake | 6.2 | $2.22 | Error 0.00312 to 0.00298. **Did not give a stronger engine:** −20.0 ± 12.1 Elo against Basic at 60+0.6. An earlier +33.4 at equal positions a move came from repeated games (true margin about ± 37), and it runs about 27% slower on an M2 |
 | Mentor | 6.15 | about $2.21 | Error 0.00253, the lowest of the three, from a random start. **Did not give a stronger engine:** −45.5 ± 17.8 Elo against Basic at 60+0.6 |
 
-## Plan for the 10,240-neuron test
+## Plan for the three compact networks
+
+The same RTX 4090 at $0.34 an hour, about $0.36 with its disk. $9 in all, $3 for each network, decided by the author on 27 December after the wide networks proved too slow. The three train side by side for the same time, about 25 hours, until the evening of 28 December:
+
+1. 1,024 neurons, then 16 and 32;
+2. 1,024 neurons, then 32 and 32;
+3. 704 neurons, then 16 and 32.
+
+On 2.4 billion Leela positions, with a tenth of the training from inside searches, which gave +44 ± 26 Elo in a small test. The script ends all work at $9, leaves 45 minutes to copy the results and stops the machine; RunPod stops it in any case at 01:30 IST on 29 December.
+
+**Success** is winning games against v3's network at 60 s + 0.6 s, while staying at least as fast as Stockfish. A lower error alone is not success.
+
+## Plan for the 10,240-neuron test (ended early)
 
 One RTX 4090 at $0.34 an hour with 140 GB of disk, about $0.36 together. Three networks train on the same data, about 1 billion Leela positions from two months, each for 1 billion positions, so that their errors can be compared:
 
@@ -46,6 +59,13 @@ How long this takes is not known: nobody has timed the 10,240-neuron training on
 What it decides: whether 10,240 or 4,096 neurons earn a longer training. They must reach a clearly lower error than today's design here, and then win games at equal time. Lower error alone is not success.
 
 Tested before paying: all three trainings and the engine check, tiny, on the author's computer; the data and spending-limit parts of the script in free rehearsals with an earlier, smaller network. The whole script with this network was not rehearsed on a graphics card. The author chose to start directly. The narrowing layers were tested with 2,048 neurons, not 10,240. On the author's computer the 10,240-neuron network ran at about 0.6 times Stockfish's speed, measured while the computer was busy.
+
+**Budget raised to $10 the same evening: $3 for each of the three networks, and $1 for setup and disks.** The comparison above needs far less than planned: the 10,240-neuron network trains at about 200,000 positions a second, so all three should cost $1 to $1.50 together.
+
+1. The comparison finishes as planned, on its own machine with its own limit of $4.50.
+2. Then each network gets a long training of its own with what is left of its $3, on more months of data, with a limit on every machine. Equal money, not equal positions: a smaller network sees more positions for the same price.
+   The third network of this long round is 1,024 neurons with ordinary weights and the same 128, 64 and 32 neurons and gated layers as the other two, not today's design without hidden layers. Today's design is stopped before it trains in the comparison; v3's finished network serves as the yardstick in the games instead.
+3. Games between the three long-trained networks decide, not the error alone.
 
 ## Plan for the first paid run
 

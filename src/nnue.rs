@@ -1614,6 +1614,7 @@ mod quads {
     /// Every group, zero or not: finding the zeros costs more than multiplying them.
     #[cfg(target_arch = "aarch64")]
     #[inline]
+    #[allow(clippy::needless_range_loop)]
     pub fn sums(prods: &[u8], w: &[i8]) -> [i32; L2] {
         use std::arch::aarch64::*;
         assert!(w.len() == prods.len() * L2 && prods.len().is_multiple_of(16));

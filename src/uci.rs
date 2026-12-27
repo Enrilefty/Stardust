@@ -119,6 +119,7 @@ pub fn run() {
                 ));
                 say("option name WorthPruneDepth type spin default 4 min 0 max 64");
                 say("option name PruningFile type string default <empty>");
+                say("option name Careful type check default false");
                 say("option name SyzygyPath type string default <empty>");
                 say("option name Clear Hash type button");
                 say("uciok");
@@ -200,6 +201,10 @@ impl Uci {
                 Ok(())
             }
             "evalfile" => Network::load(value).map(|n| s.evaluator = Evaluator::Nnue(Arc::new(n))),
+            "careful" => value
+                .parse()
+                .map(|on| s.careful = on)
+                .map_err(|_| format!("Careful takes true or false, not {value}")),
             "pruningfile" => match value {
                 _ if unset => Ok(Pruning::builtin()),
                 "rules" => Ok(Pruning::RULES),

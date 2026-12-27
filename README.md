@@ -119,8 +119,11 @@ Open <http://localhost:8080> to play it in your browser. `cargo build --release`
 - [AGENTS.md](AGENTS.md): a map of the code
 - [TRAINING.md](TRAINING.md): train networks on Kaggle for free
 - [BRANCHES.md](BRANCHES.md): every branch, its result, and what they taught us together
+- [records/](records/README.md): match results, games against Stockfish and measurements
+- [COMPETITIVE-ANALYSIS.md](COMPETITIVE-ANALYSIS.md): what 35 top engines do, what we can learn from them, and playing for CCRL's conditions
 - [ROADMAP.md](ROADMAP.md): the checklist toward 3600+ and full-strength Stockfish
 - [PAPER.md](PAPER.md): the research and results
+- [EXPERIMENTS.md](EXPERIMENTS.md): every network we tried for version 4, failures included
 - [CHANGELOG.md](CHANGELOG.md): what changed, and how much stronger it got
 - [SPENDING.md](SPENDING.md): where the community's money goes
 

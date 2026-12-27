@@ -1,0 +1,25 @@
+80 positions to depth 18; thousands of positions, and the ratio to the first engine
+
+stockfish  (555k/s here)
+  d8: 3k x1.00 (0%)  d10: 8k x1.00 (0%)  d12: 22k x1.00 (0%)  d14: 59k x1.00 (0%)  d16: 155k x1.00 (0%)  d18: 346k x1.00 (0%)
+  depth after 30k: 12.2  100k: 14.5
+
+knob5  (292k/s here)
+  d8: 9k x2.92 (15%)  d10: 30k x3.73 (19%)  d12: 74k x3.41 (19%)  d14: 162k x2.75 (18%)  d16: 322k x2.08 (17%)  d18: 629k x1.82 (15%)
+  depth after 30k: 9.7  100k: 12.3
+
+knob5,Knobs=look:2;lookw:0;lookcut:1;soon:1  (279k/s here)
+  d8: 9k x2.79 (15%)  d10: 25k x3.11 (18%)  d12: 64k x2.93 (18%)  d14: 131k x2.23 (18%)  d16: 265k x1.71 (16%)  d18: 496k x1.43 (16%)
+  depth after 30k: 10.0  100k: 12.8
+
+knob5,Knobs=look:2;lookw:0;lookcut:1;soon:1;calm:4;calmband:150  (233k/s here)
+  d8: 8k x2.60 (15%)  d10: 24k x3.01 (19%)  d12: 61k x2.78 (20%)  d14: 129k x2.20 (19%)  d16: 259k x1.67 (17%)  d18: 470k x1.36 (16%)
+  depth after 30k: 10.0  100k: 13.0
+
+knob5,Knobs=look:2;lookw:0;lookcut:1;soon:1;calm:4;calmband:150;chk:0  (100k/s here)
+  d8: 7k x2.20 (16%)  d10: 19k x2.41 (17%)  d12: 45k x2.08 (17%)  d14: 95k x1.62 (17%)  d16: 188k x1.21 (15%)  d18: 343k x0.99 (15%)
+  depth after 30k: 10.7  100k: 13.8
+
+knob5,Knobs=look:2;lookw:0;lookcut:1;soon:1;calm:4;calmband:150;chk:0;multi:1;neg:2;negcut:1  (272k/s here)
+  d8: 7k x2.20 (16%)  d10: 19k x2.35 (17%)  d12: 43k x1.98 (19%)  d14: 83k x1.42 (19%)  d16: 155k x1.00 (16%)  d18: 289k x0.83 (15%)
+  depth after 30k: 10.8  100k: 14.3

@@ -1,0 +1,4 @@
+ce704547 vs sf_19 full strength at 3600+10: +0 =1 -1 (White +0 =1 -0, Black +0 =0 -1)
+  endings: {'draw by repetition': 1, 'loss by adjudication': 1}
+  stardust: median depth 32, median nps 480111
+  stockfish-linux-x86-64-universal: median depth 34, median nps 1209215

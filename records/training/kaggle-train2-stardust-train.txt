@@ -1,0 +1,133 @@
+/usr/local/lib/python3.13/dist-packages/nbformat/validator.py:434: MissingIDFieldWarning: Cell is missing an id field, this will become a hard error in future nbformat versions. You may want to use `normalize()` on your notebooks before validations (available since nbformat 5.1.4). Previous versions of nbformat are fixing this issue transparently, and will stop doing so in the future.
+  _validate(nbdict, ref, version, version_minor, relax_add_props)
+0.00s - Debugger warning: It seems that frozen modules are being used, which may
+0.00s - make the debugger miss breakpoints. Please pass -Xfrozen_modules=off
+0.00s - to python to disable frozen modules.
+0.00s - Note: Debugging will proceed. Set PYDEVD_DISABLE_FILE_VALIDATION=1 to disable this validation.
+0.00s - Debugger warning: It seems that frozen modules are being used, which may
+0.00s - make the debugger miss breakpoints. Please pass -Xfrozen_modules=off
+0.00s - to python to disable frozen modules.
+0.00s - Note: Debugging will proceed. Set PYDEVD_DISABLE_FILE_VALIDATION=1 to disable this validation.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  11,835,839  /kaggle/input/datasets/owner/stardust-positions/g1.bin
+   4,695,181  /kaggle/input/datasets/owner/stardust-positions/gen-501-1.bin
+     295,884  /kaggle/input/datasets/owner/stardust-positions/gen-501-2.bin
+  13,280,592  /kaggle/input/datasets/owner/stardust-positions/p3.bin
+  12,978,959  /kaggle/input/datasets/owner/stardust-positions/p4.bin
+   1,932,650  /kaggle/input/stardust-gen-1/positions-1-1.bin
+   1,958,438  /kaggle/input/stardust-gen-1/positions-1-2.bin
+   1,952,682  /kaggle/input/stardust-gen-1/positions-1-3.bin
+   1,972,268  /kaggle/input/stardust-gen-1/positions-1-4.bin
+   1,999,262  /kaggle/input/stardust-gen-1/positions-1-5.bin
+   1,502,754  /kaggle/input/stardust-gen-1/positions-1-6.bin
+   1,871,120  /kaggle/input/stardust-gen-2/positions-2-1.bin
+   1,894,092  /kaggle/input/stardust-gen-2/positions-2-2.bin
+   1,900,521  /kaggle/input/stardust-gen-2/positions-2-3.bin
+   1,894,213  /kaggle/input/stardust-gen-2/positions-2-4.bin
+   1,893,982  /kaggle/input/stardust-gen-2/positions-2-5.bin
+   1,429,172  /kaggle/input/stardust-gen-2/positions-2-6.bin
+   1,654,609  /kaggle/input/stardust-gen-3/positions-3-1.bin
+   1,640,869  /kaggle/input/stardust-gen-3/positions-3-2.bin
+   1,656,486  /kaggle/input/stardust-gen-3/positions-3-3.bin
+   1,623,138  /kaggle/input/stardust-gen-3/positions-3-4.bin
+   1,605,676  /kaggle/input/stardust-gen-3/positions-3-5.bin
+   1,239,902  /kaggle/input/stardust-gen-3/positions-3-6.bin
+   1,877,784  /kaggle/input/stardust-gen-4/positions-4-1.bin
+   1,901,067  /kaggle/input/stardust-gen-4/positions-4-2.bin
+   1,883,385  /kaggle/input/stardust-gen-4/positions-4-3.bin
+   1,871,560  /kaggle/input/stardust-gen-4/positions-4-4.bin
+   1,880,914  /kaggle/input/stardust-gen-4/positions-4-5.bin
+   1,402,408  /kaggle/input/stardust-gen-4/positions-4-6.bin
+  85,525,407  positions in all
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\|'
+  cells[i][c] = re.sub('\\\\\|', '|', cell)
+/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\_'
+  text = re.sub(r'_', '\_', text) # Escape underscores in display text
+[NbConvertApp] Converting notebook __notebook__.ipynb to notebook
+[NbConvertApp] Writing 17549 bytes to __notebook__.ipynb
+[NbConvertApp] Converting notebook __notebook__.ipynb to html
+[NbConvertApp] Writing 295084 bytes to __results__.html

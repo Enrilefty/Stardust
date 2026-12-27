@@ -122,7 +122,9 @@ impl Table {
         self.age.fetch_add(1, Relaxed);
     }
     fn bucket(&self, key: u64) -> &Bucket {
-        &self.buckets[key as usize & (self.buckets.len() - 1)]
+        let i = key as usize & (self.buckets.len() - 1);
+        // SAFETY: `new` makes the length a power of two, at least one, so `i` is below it.
+        unsafe { self.buckets.get_unchecked(i) }
     }
     /// Starts loading the bucket for `key`, so a probe soon after finds it in cache.
     #[inline]
@@ -130,9 +132,11 @@ impl Table {
         prefetch(self.bucket(key));
     }
     pub fn get(&self, key: u64) -> Option<Entry> {
+        // Unpacked only once the key fits: most probes find another position.
         self.bucket(key).0.iter().find_map(|s| {
-            let (k, e) = s.read();
-            (k == key && e.bound != Bound::None).then_some(e)
+            let data = s.data.load(Relaxed);
+            (s.check.load(Relaxed) ^ data == key && data >> 40 & 3 != 0)
+                .then(|| Entry::unpack(data))
         })
     }
     pub fn put(&self, key: u64, mv: Move, score: i32, depth: i32, bound: Bound) {

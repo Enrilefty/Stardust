@@ -88,12 +88,61 @@ Share of cuts that were wrong, by plies left:
 
 **Deeper is not yet stronger.** At 60,000 positions a move, earlier builds of the two combinations scored −11.6 ± 32.1 and −5.8 ± 36.0 Elo against 2.0.0 over 120 games each: no gain seen, and too few games to see a small one. At 400,000 positions a move, 150 games each: `trim-1` −4.6 ± 26.5, `trim-2` +13.9 ± 24.7. Still inconclusive, both ranges include zero. Matches at 60 s + 0.6 s decide.
 
-**More rules on top of `trim-2`'s settings.** Six at once halved the tree again (×0.49, +3.2 plies) and lost 1–40 with 19 draws (−269 ± 83) at 200,000 positions a move. Each alone, 50 games at 25,000 positions a move (margins about ±60, so only the big losses mean anything): razoring −210, captures in quiescence by exchange margin −85, null move only at expected cut nodes −56, captures reduced by their history −42, futility raising the best score −7, quiet moves judged by the depth after reduction +42. The razoring result is a wrong setting, not a verdict on the idea: its margin was 1 × depth², about a hundred times too small. The +42 did not hold: over 300 games at 100,000 positions a move, judging quiet moves by the depth after reduction scored −27.9 ± 24.7 (+48 =180 −72), so it is dropped. The six together are also the clearest example here that a smaller tree is no evidence of strength.
+**More rules on top of `trim-2`'s settings.** Six at once halved the tree again (×0.49, +3.2 plies) and lost 1–40 with 19 draws (−269 ± 83) at 200,000 positions a move. Each alone, 50 games at 25,000 positions a move (margins about ±60, so only the big losses mean anything): razoring −210, captures in quiescence by exchange margin −85, null move only at expected cut nodes −56, captures reduced by their history −42, futility raising the best score −7, quiet moves judged by the depth after reduction +42. The razoring result is a wrong setting, not a verdict on the idea: its margin was 1 × depth², about a hundred times too small. The +42 did not hold: over 300 games at 100,000 positions a move, judging quiet moves by the depth after reduction scored −27.9 (+48 =180 −72), so it is dropped. (Those games repeated, so the true margin is about ± 43, not ± 24.7: no gain seen, but no proven loss.) The six together are also the clearest example here that a smaller tree is no evidence of strength.
 
-**Reducing late moves still more helps.** On top of `trim-2`'s settings, another half ply (base 1.6 instead of 1.1; 0.6 in 2.0.0) scored +36.8 ± 20.5 at 100,000 positions a move and passed its SPRT after 218 games (+37 =167 −14). It is `trim-3` (bench 309446). It was the first of four variants tried in this batch, and a match that stops at a pass overstates its gain; 60 s + 0.6 s against 2.0.0 decides.
+**Reducing late moves still more helps.** On top of `trim-2`'s settings, another half ply (base 1.6 instead of 1.1; 0.6 in 2.0.0) scored +36.8 at 100,000 positions a move over 218 games (+37 =167 −14). It passed its SPRT, but at most 100 of those games were different, so the true margin is about ± 30, not ± 20.5, and the pass does not count. It is `trim-3` (bench 309446). It was the first of four variants tried in this batch, and a match that stops at a pass overstates its gain; 60 s + 0.6 s against 2.0.0 decides.
 
 ## What this says about method
 
 - One idea at a time at 60 s + 0.6 s gives a margin of about ±10 Elo per 12-hour run. Most single search ideas are worth less than that, which is why so many here ended as "neutral". Test bundles of related changes, then take a bundle apart only if it wins.
 - The 41 settings were fitted to the old tree. After a change of shape they need fitting again before the shape is judged finally.
 - Small-budget results have not carried over to long games here before (`v3-r2-tuned`), so they only choose what to test next.
+
+## Work saved against moves kept
+
+2026-12-27, no games. *Work* is positions searched to finish depth 15 (200 fixed positions, `tools/fixed.py`). *Moves* is the change in expected score per 1,000 moves picked at 100,000 positions a move, over 1,500 fixed positions, judged by a search ten times deeper (`tools/regret.py`).
+
+| Change | Work | Depth at equal work | Moves |
+|---|---:|---:|---:|
+| Half the positions (for scale) | | −1.7 | −4.1 ± 1.6 |
+| Lean tree (`chk:0;multi:1;neg:2;negcut:1;nullr:2`) | | +1.3 | −1.5 ± 2.1 |
+| Penalty for moves tried first ×1.5 | −15% ± 5 | +0.3 | −1.2 ± 2.1 |
+| Penalty ×2 | | +0.6 | −1.0 ± 1.8 |
+| History near the root ×3 | −5% ± 6 | 0.0 | +0.3 ± 1.7 |
+| Penalty ×1.5, near the root ×3, pawn history | | +0.5 | −0.9 ± 2.0 |
+
+- **Extra depth from a smaller tree bought no better moves in any of these.** None is adopted.
+- The test sees halved thinking clearly, and leans the same way as the long games on the lean tree. At 1,500 positions it cannot see changes worth less than about half of halved thinking.
+- More kinds of history did not shrink the tree: plies 4 and 6 +2% ± 6, by pawns −4% ± 6, credit from the hash table +8% ± 5, five together +17% ± 6.
+- Where positions go to depth 15 (30 positions, 7.7M searched): ordinary search 57%, full re-search after a reduction 22% (confirmed 64% of the time), singular checks 10%, null move 5% (works 44% of the time), ProbCut 4%, razoring 1%.
+- Three suspected flaws, fixed as a trial, changed the tree by less than the margin (±6%): capture-only results replacing stored searches of 1 to 3 plies, the depth correction of a reduced move applied again in the singular check, and skipped captures left out of the returned bound.
+
+## Positions needed for each depth, next to Stockfish
+
+2026-12-27, `tools/ladder.py`: 80 fixed positions, one thread, 64 MB hash. Thousands of positions when each depth is finished (geometric mean), and the ratio to Stockfish 19. Margins are about ±15 to 19%. Depth is each engine's own count.
+
+| Depth | Stockfish 19 | Before | New main search |
+|---|---:|---:|---:|
+| 10 | 8 | 30 (×3.73) | 15 (×1.84) |
+| 12 | 22 | 74 (×3.41) | 33 (×1.50) |
+| 14 | 59 | 162 (×2.75) | 67 (×1.15) |
+| 16 | 155 | 322 (×2.08) | 135 (×0.87) |
+| 18 | 346 | 629 (×1.82) | 254 (×0.73) |
+
+Where the positions went before, at depth 12: quiet moves with 1 to 4 plies left 47%, moves out of check 13%, captures in quiescence 12%. The tuned settings let 2.6 times as many quiet moves through as the hand-written count.
+
+Work to depth 14 of single rules on top of the early return and early repetition (100 positions): no check extension ×0.74 ± 11%; count of quiet moves ×0.4: 1.00; futility margin ×0.6: 1.04; reverse futility margin ×0.6: 0.96; razoring ×0.5: 0.98; exchange margin ×0.5: 1.05; history limit ×0.4: 1.01; capture margin ×0.33: 1.02; escapes from check limited: 1.00 to 1.04 (each ± 6 to 8%).
+
+Moves at equal positions (100,000 a move, 1,500 positions, against the old tree; expected score per 1,000 moves):
+
+| Version | Depth reached | Moves |
+|---|---:|---:|
+| Half the positions, for scale | | −4.1 ± 1.6 |
+| Early return and early repetition | 13.0 | −0.2 ± 1.8 |
+| The same, flat-line reduction, no check extension, remembered-move cuts | 14.3 | +0.5 ± 2.0 |
+| **The same, bolder quiet-move rules: the new main search** | **15.0** | **−0.8 ± 2.0** |
+| The same, bolder capture and check rules too | 15.0 | −3.9 ± 2.3 |
+
+The capture and check rules saved nothing measurable (×0.84 against ×0.83 at depth 18) and are left out. **This test finds no gain in the moves from the extra depth**, only no clear loss.
+
+Also measured, not used: reply look-ahead as an ordering term (×0.98 ± 4%), a bonus for safe checks (×1.00 ± 5%), history split by attacked squares (×0.94 ± 6%), a bonus for leaving attacked squares (×1.03 ± 6%), and credit from the change in score, which gave a smaller tree and lost its first games (40 games at about −50, 20 at −89 ± 58, 100,000 positions a move; stopped).

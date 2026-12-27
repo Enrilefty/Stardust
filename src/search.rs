@@ -169,6 +169,9 @@ pub struct Searcher {
     pub pruning: Pruning,
     /// The search-worthiness model: positions it calls worthy are never pruned.
     pub worth: Option<Arc<crate::worth::Worth>>,
+    /// The larger tree of 2.0.0, without the rules added on 2026-12-27. StarWanderer always has
+    /// it: those rules are hand-written pruning, which that engine does without.
+    pub careful: bool,
     /// How a dead verdict is used: 0 searches the node shallower; 1 does too,
     /// but at most once on any path from the root; 2 keeps the node's depth and
     /// reduces its late moves one ply more instead; 4 searches it shallower and
@@ -302,6 +305,7 @@ impl Searcher {
             evaluator,
             pruning: Pruning::builtin(),
             worth: None,
+            careful: false,
             worth_mode: 0,
             worth_random: 400,
             worth_path: [false; MAX_PLY + 2],
@@ -440,6 +444,7 @@ impl Searcher {
                 h.evaluator = self.evaluator.clone();
                 h.worth = self.worth.clone();
                 h.worth_mode = self.worth_mode;
+                h.careful = self.careful;
                 h.worth_random = self.worth_random;
                 h.worth_prune_depth = self.worth_prune_depth;
                 h.pruning = self.pruning;
@@ -711,6 +716,27 @@ impl Searcher {
         (4..=span).step_by(2).any(|back| self.keys[last - back] == board.hash)
     }
 
+    /// Whether the side to move can bring back an earlier position with its next move.
+    fn can_repeat(&self, board: &Board) -> bool {
+        let last = self.keys.len() - 1;
+        let span = (board.halfmove as usize).min(last);
+        (3..=span).step_by(2).any(|back| board.one_step_from(self.keys[last - back]))
+    }
+
+    /// Whether the score has stayed within a narrow band, narrower for deeper nodes, over the
+    /// last four plies.
+    fn flat(&self, score: i32, depth: i32, ply: usize) -> bool {
+        let Some(from) = ply.checked_sub(4) else { return false };
+        let last = &self.evals[from..ply];
+        let (mut low, mut high) = (score, score);
+        for (i, &e) in last.iter().enumerate() {
+            // The scores belong to the two sides in turn.
+            let e = if i % 2 == 1 { -e } else { e };
+            (low, high) = (low.min(e), high.max(e));
+        }
+        !last.contains(&-INF) && (high - low) * depth <= FLAT
+    }
+
     fn evaluate(&mut self, board: &Board, ply: usize) -> Eval {
         // Positions recur through transpositions and every iteration, so raw
         // network scores are kept by hash: a hit skips the network entirely.
@@ -887,6 +913,25 @@ impl Searcher {
         self.quiet_tables(board, ply).score(board, m)
     }
 
+    /// Whether the table holds, for the position after one of the moves, a search deep enough to
+    /// show that the move reaches beta.
+    fn proven(&self, board: &Board, moves: &[Move], beta: i32, depth: i32, ply: usize) -> bool {
+        let mut after = [0; 256];
+        for (hash, &m) in after.iter_mut().zip(moves) {
+            *hash = board.hash_after(m);
+            self.tt.prefetch(*hash);
+        }
+        after[..moves.len()].iter().any(|&hash| {
+            self.tt.get(hash).is_some_and(|e| {
+                let s = -from_tt(e.score as i32, ply + 1);
+                matches!(e.bound, Bound::Upper | Bound::Exact)
+                    && e.depth as i32 >= depth - 1
+                    && s >= beta
+                    && !is_mate(s)
+            })
+        })
+    }
+
     /// The parts of the history tables that matter at this node.
     fn quiet_tables(&self, board: &Board, ply: usize) -> QuietTables<'_> {
         let follow = |back| {
@@ -942,7 +987,8 @@ impl Searcher {
     ) -> i32 {
         self.pv[ply].clear();
         let in_check = board.in_check();
-        if in_check {
+        let careful = self.careful || self.worth_mode == 6;
+        if in_check && careful {
             depth += 1;
         }
         self.node_depth[ply] = depth;
@@ -964,6 +1010,14 @@ impl Searcher {
             }
             alpha = alpha.max(-MATE + ply as i32);
             beta = beta.min(MATE - ply as i32 - 1);
+            if alpha >= beta {
+                return alpha;
+            }
+        }
+
+        // A side that can repeat a position with its next move has at least a draw.
+        if !careful && ply > 0 && alpha < 0 && self.can_repeat(board) {
+            alpha = 0;
             if alpha >= beta {
                 return alpha;
             }
@@ -1027,6 +1081,16 @@ impl Searcher {
             } else if !pv_node && depth >= 2 && delta > (SCALE * 60.0) as i32 {
                 depth -= 1;
             }
+        }
+        // Nothing has happened for a while: this line needs less attention.
+        if !careful
+            && !pv_node
+            && !in_check
+            && excluded.is_none()
+            && depth >= 3
+            && self.flat(eval.score, depth, ply)
+        {
+            depth -= 1;
         }
         self.node_depth[ply] = depth;
 
@@ -1164,9 +1228,11 @@ impl Searcher {
             }
         }
 
+        // The shallow rules' margins, cut to 0.6 of what they were.
+        let bold = |margin: i32| if careful { margin } else { (margin as f32 * 0.6) as i32 };
         if !pv_node && !in_check && !is_mate(beta) && excluded.is_none() {
             // Margins widen with uncertainty: prune only when the score is trustworthy.
-            let margin = self.pruning.winning(depth - improving as i32, eval.uncertainty);
+            let margin = bold(self.pruning.winning(depth - improving as i32, eval.uncertainty));
             if self.pruning.reaches(depth, 0) && eval.score - margin >= beta {
                 return eval.score;
             }
@@ -1252,6 +1318,19 @@ impl Searcher {
         if moves.is_empty() {
             return if in_check { -MATE + ply as i32 } else { 0 };
         }
+        // A reply already searched deep enough may prove that a move reaches beta.
+        if !careful
+            && depth >= 2
+            && ply > 0
+            && !pv_node
+            && !in_check
+            && excluded.is_none()
+            && !is_mate(beta)
+            && board.halfmove < 90
+            && self.proven(board, &moves, beta, depth, ply)
+        {
+            return beta;
+        }
         let killers = self.killers[ply];
         let quiets = self.quiet_tables(board, ply);
         let mut picker = Picker::new(&moves, |m| self.order(board, m, tt_move, &killers, &quiets));
@@ -1261,6 +1340,8 @@ impl Searcher {
         let (mut tried_captures, mut n_captures) = ([Move::NONE; 32], 0);
         let mut index = 0;
         let mut checks = None;
+        // Fifths of the late-move count that are still searched.
+        let count = if careful { 5 } else { 2 };
 
         while let Some(m) = picker.next(board) {
             if m == excluded || (ply == 0 && self.root_skip.contains(&m)) {
@@ -1277,9 +1358,10 @@ impl Searcher {
             {
                 if quiet
                     && self.pruning.reaches(depth, 2)
-                    && (index as i32 > self.pruning.move_count(depth, improving)
+                    && (index as i32 * 5 > self.pruning.move_count(depth, improving) * count
                         || !pv_node
-                            && eval.score + self.pruning.futility(depth, eval.uncertainty) <= alpha)
+                            && eval.score + bold(self.pruning.futility(depth, eval.uncertainty))
+                                <= alpha)
                 {
                     // Neither reason goes away, so every quiet move left goes at once,
                     // except those that give check.
@@ -1359,7 +1441,11 @@ impl Searcher {
                         extension = 1 + (!pv_node && rest < target - double) as i32;
                     } else if target >= beta {
                         return target;
+                    } else if !careful && rest >= beta && !is_mate(rest) {
+                        return rest;
                     } else if s >= beta {
+                        extension = if careful { -1 } else { -2 };
+                    } else if !careful && cut_node {
                         extension = -1;
                     }
                 }
@@ -1674,6 +1760,9 @@ fn pawn_slot(board: &Board) -> usize {
 /// Stored in the killer slot of a node reached by a null move. From == to, so
 /// it can never equal a legal move.
 const NULL_MARK: Move = Move(65);
+
+/// How far the static score may move, times the depth, for a line to count as flat.
+const FLAT: i32 = 90;
 
 /// Ordering score of a capture that loses nothing, before its details. Losing
 /// ones are moved below the quiet moves, but only once they come up.

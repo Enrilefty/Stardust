@@ -4,6 +4,14 @@ What changed in the engine, newest first. Elo is from matches at 60 s + 0.6 s ag
 
 ## After 2.0.0
 
+### 2026-12-27
+
+- **A much smaller search tree.** To finish depth 18 Stardust now needs 254,000 positions on average, against 629,000 before and 346,000 for Stockfish 19 (80 positions, one thread; each engine counts depth its own way). The built-in benchmark falls from 662,571 to 233,825. New: a stored result that already proves a move is good enough ends the node; repetitions are seen a move early; one ply less where the score stays flat; no extra ply in check; stronger cuts around the remembered best move; bolder shallow pruning of quiet moves. At equal positions the moves are about as good as before (−0.8 ± 2.0 in expected score per 1,000 moves, 1,500 positions), so **no gain in playing strength is claimed**: the point is room for deeper searches and slower, better networks. Not played in games yet; an earlier, similar tree lost slightly at 60 s + 0.6 s. The old tree: UCI option `Careful`. StarWanderer's search is unchanged.
+- The new search rewritten without the switches used to try it out: about 530 lines fewer in the engine, and about 8% fewer cycles a position on an M2 together with cheaper hash lookups. Same moves.
+- Network trained 10.8 hours longer (2.0 billion Leela-scored positions), with pruning settings moved half a step. The half step showed no gain in games (−8.0 ± 10.6).
+- New tools: `tools/ladder.py` (positions needed for each depth next to a reference engine), `tools/fixed.py`, `tools/regret.py` (how good the picked moves are, judged by a deeper search).
+- `versus` refuses a match at a fixed number of positions a move with more pairs than openings, because the extra games would be exact copies and make the result look surer than it is. Test tool only; the engine plays the same.
+
 ### 2026-12-26
 
 - With several threads, the position count and speed shown during a search now include every thread. Before, only the main thread was counted, so the display was too low. The other threads were always working. Same moves with one thread.

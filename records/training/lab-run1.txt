@@ -1,0 +1,31 @@
+5,688,827 positions to train on, 100,000 held out, mps
+nnue         loss 0.00322  cost    1,280 multiply-adds    889,232 weights  5.7M positions in 81 s
+nnue512      loss 0.00331  cost    5,120 multiply-adds  3,556,880 weights  5.7M positions in 1020 s
+Error: command buffer exited with error status.
+	The Metal Performance Shaders operations encoded on it may not have completed.
+	Error: 
+	(null)
+	Discarded (victim of GPU error/recovery) (00000005:kIOGPUCommandBufferCallbackErrorInnocentVictim)
+	<AGXG14GFamilyCommandBuffer: 0x792854c000>
+    label = <none> 
+    device = <AGXG14GDevice: 0x791f90c000>
+        name = Apple M2 
+    commandQueue = <AGXG14GFamilyCommandQueue: 0x100d06790>
+        label = <none> 
+        device = <AGXG14GDevice: 0x791f90c000>
+            name = Apple M2 
+    retainedReferences = 1
+Error: command buffer exited with error status.
+	The Metal Performance Shaders operations encoded on it may not have completed.
+	Error: 
+	(null)
+	Impacting Interactivity (0000000e:kIOGPUCommandBufferCallbackErrorImpactingInteractivity)
+	<AGXG14GFamilyCommandBuffer: 0x792854c000>
+    label = <none> 
+    device = <AGXG14GDevice: 0x791f90c000>
+        name = Apple M2 
+    commandQueue = <AGXG14GFamilyCommandQueue: 0x100d06790>
+        label = <none> 
+        device = <AGXG14GDevice: 0x791f90c000>
+            name = Apple M2 
+    retainedReferences = 1

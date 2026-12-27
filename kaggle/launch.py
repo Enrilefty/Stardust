@@ -20,9 +20,13 @@
     python3 kaggle/launch.py train  [HOURS]      # train on the dataset and every finished
                                                  # self-play notebook (GPU)
     python3 kaggle/launch.py match TEST [BASE] [TC] [SEED]  # a search change by games: TEST vs BASE (its parent), 60+0.6, SPRT (CPU)
-                                                 # net=KERNEL:FILE plays TEST with a trained network,
+                                                 # net=KERNEL:FILE plays TEST with a trained network, basenet= the same for BASE,
+                                                 # data=DATASET net=:FILE takes the network from a dataset, elo=0,0.01 plays to the time limit,
                                                  # test=Name=Value,... and base=... set UCI options
     python3 kaggle/launch.py stockfish REF [REF...] [vs sf_18@20+0.2 sf_19:3190@60+0.6]  # 50 games against each Stockfish (CPU); SETS=2212:10 before it for 20
+    python3 kaggle/launch.py speed NAME [net=KERNEL] [depth=N,N] REF[=FILE]...  # how fast versions search on Kaggle's processor (CPU)
+    python3 kaggle/launch.py moves NAME SPEC   # versions compared by the moves they pick, judged by a deep search (CPU; kaggle/moves.py)
+    python3 kaggle/launch.py movetune NAME PARAMS [REF COUNT NODES JUDGE SEED]  # tune settings by picked moves (CPU; kaggle/movetune.py)
     python3 kaggle/launch.py losses REF KERNEL [KERNEL...]  # why games against Stockfish were lost, move by move (CPU)
     python3 kaggle/launch.py status              # what is running
 
@@ -217,6 +221,40 @@ elif what == "slopes":
     push(f"stardust-slopes-{seed}", f"stardust-slopes-{seed}",
          {"cells": [{"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": run}],
           "metadata": book["metadata"], "nbformat": 4, "nbformat_minor": 4}, gpu=False)
+elif what == "speed":
+    # speed NAME [net=KERNEL] [depth=N,N] REF[=FILE]...: how fast versions search on Kaggle's processor (kaggle/speed.py).
+    # The files are networks in KERNEL's output; without one a version uses its own.
+    name, rest = sys.argv[2], sys.argv[3:]
+    kernel = next((a[4:] for a in rest if a.startswith("net=")), "")
+    sides = [a if a.startswith("depth=") else a.replace("=", f"=/kaggle/input/{kernel}/") for a in rest if not a.startswith("net=")]
+    code = open(os.path.join(HERE, "speed.py")).read()
+    run = [f"open('/kaggle/working/speed.py', 'w').write({code!r})\n",
+           "!curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -q\n",
+           f"!PATH=$HOME/.cargo/bin:$PATH python3 -u /kaggle/working/speed.py {' '.join(sides)} 2>&1 | tee /kaggle/working/speed.txt"]
+    push(f"stardust-speed-{name}", f"stardust-speed-{name}",
+         {"cells": [{"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": "".join(run)}],
+          "metadata": notebook("tune.ipynb", {})["metadata"], "nbformat": 4, "nbformat_minor": 4},
+         gpu=False, kernels=[f"{USER}/{kernel}"] if kernel else [])
+elif what == "moves":
+    name, spec = sys.argv[2], open(sys.argv[3]).read()
+    code = open(os.path.join(HERE, "moves.py")).read()
+    run = [f"open('/tmp/moves.py', 'w').write({code!r})\n", f"open('/tmp/spec.txt', 'w').write({spec!r})\n",
+           "!curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -q\n",
+           "!cd /tmp && PATH=$HOME/.cargo/bin:$PATH python3 -u moves.py spec.txt 11 2>&1\n"]
+    push(f"stardust-moves-{name}", f"stardust-moves-{name}",
+         {"cells": [{"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": "".join(run)}],
+          "metadata": notebook("tune.ipynb", {})["metadata"], "nbformat": 4, "nbformat_minor": 4}, gpu=False)
+elif what == "movetune":
+    name, spec = sys.argv[2], open(sys.argv[3]).read()
+    given = sys.argv[4:]
+    rest = " ".join(given + ["search-lab", "20000", "50000", "600000", "2"][len(given):])
+    code = open(os.path.join(HERE, "movetune.py")).read()
+    run = [f"open('/tmp/movetune.py', 'w').write({code!r})\n", f"open('/tmp/params.txt', 'w').write({spec!r})\n",
+           "!curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -q\n",
+           f"!cd /tmp && PATH=$HOME/.cargo/bin:$PATH python3 -u movetune.py params.txt {rest} 11 2>&1\n"]
+    push(f"stardust-movetune-{name}", f"stardust-movetune-{name}",
+         {"cells": [{"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": "".join(run)}],
+          "metadata": notebook("tune.ipynb", {})["metadata"], "nbformat": 4, "nbformat_minor": 4}, gpu=False)
 elif what == "tune":
     # tune [KERNEL]: tune for the network in that notebook's output (nova-1024.nnue or v3-1024.nnue,
     # e.g. stardust-v3-train-2)
@@ -244,8 +282,8 @@ elif what == "worth-round":
          notebook("worth-round.ipynb", {"ROUND": n}), gpu=False, kernels=kernels + rounds)
 elif what == "match":
     # One search change judged by games: TEST against BASE (default TEST's parent) at TC.
-    named = {k: v for k, v in (a.split("=", 1) for a in sys.argv[2:] if a.startswith(("net=", "test=", "base=")))}
-    argv = [a for a in sys.argv if not a.startswith(("net=", "test=", "base="))]
+    named = {k: v for k, v in (a.split("=", 1) for a in sys.argv[2:] if a.startswith(("net=", "basenet=", "test=", "base=", "data=", "elo=")))}
+    argv = [a for a in sys.argv if not a.startswith(("net=", "basenet=", "test=", "base=", "data=", "elo="))]
     test = argv[2]
     base = argv[3] if len(argv) > 3 else f"{test}~1"
     tc = argv[4] if len(argv) > 4 else "60+0.6"
@@ -265,9 +303,15 @@ elif what == "match":
         kernel, _, file = named.get("net", "").partition(":")
         settings.update(TEST_NET=file, TEST_OPTIONS=named.get("test", ""), BASE_OPTIONS=named.get("base", ""))
         kernels = [f"{USER}/{kernel}"] if kernel else []
+        kernel, _, file = named.get("basenet", "").partition(":")
+        settings.update(BASE_NET=file)
+        kernels = sorted({*kernels, *([f"{USER}/{kernel}"] if kernel else [])})
+        if "elo" in named:  # elo=0,0.01 plays on to the time limit instead of stopping at a verdict
+            settings["ELO0"], settings["ELO1"] = map(float, named["elo"].split(","))
         # The same commits with other networks or options are another match.
         slug += "-" + hashlib.sha1(repr(sorted(named.items())).encode()).hexdigest()[:5]
-    push(slug, slug, notebook("match.ipynb", settings), gpu=False, kernels=kernels)
+    push(slug, slug, notebook("match.ipynb", settings), gpu=False, kernels=kernels,
+         sources=[f"{USER}/{named['data']}"] if "data" in named else [])
 elif what == "stockfish":
     args = sys.argv[2:]
     cut = args.index("vs") if "vs" in args else len(args)
