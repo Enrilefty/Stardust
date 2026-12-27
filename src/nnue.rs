@@ -965,13 +965,20 @@ mod quads {
         let mut y = [0i32; L2];
         // SAFETY: the build has AVX2; each group's 64 weights lie inside `w`.
         unsafe {
-            // No test for zeros: with a quarter of the products non-zero the processor cannot
-            // guess it, and each wrong guess costs more than several groups' sums.
+            // The groups that are not all zero, listed without a branch: with a quarter of the
+            // products non-zero the processor cannot guess a test, and wrong guesses are dear.
+            let mut list = [0u16; super::NOVA_MAX / 4];
+            let mut n = 0;
+            for (i, four) in prods.as_chunks::<4>().0.iter().enumerate() {
+                *list.get_unchecked_mut(n) = i as u16;
+                n += (u32::from_le_bytes(*four) != 0) as usize;
+            }
             let ones = _mm256_set1_epi16(1);
             let mut acc = [_mm256_setzero_si256(); 2];
-            for (i, four) in prods.as_chunks::<4>().0.iter().enumerate() {
-                let x = _mm256_set1_epi32(i32::from_le_bytes(*four));
-                let w = w.as_ptr().add(i * 4 * L2);
+            for &i in list.get_unchecked(..n) {
+                let i = i as usize * 4;
+                let x = _mm256_set1_epi32(prods.as_ptr().add(i).cast::<i32>().read_unaligned());
+                let w = w.as_ptr().add(i * L2);
                 for (k, a) in acc.iter_mut().enumerate() {
                     let pairs = _mm256_maddubs_epi16(x, _mm256_loadu_si256(w.add(32 * k).cast()));
                     *a = _mm256_add_epi32(*a, _mm256_madd_epi16(pairs, ones));
