@@ -1202,7 +1202,7 @@ def main():
 
     def held_out_loss():
         with torch.no_grad():
-            step = 4096 if MENTOR else 65536  # attention needs far more memory a position
+            step = 4096 if MENTOR else min(65536, 2**27 // args.hidden)  # attention and wide first layers need more memory a position
             PARTS.clear()
             mean = lambda t: sum(loss_of(net, t[i : i + step], kings).item() * len(t[i : i + step])
                                  for i in range(0, len(t), step)) / len(t)
