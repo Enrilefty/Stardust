@@ -52,6 +52,11 @@ pub const NOVA_MAGIC: &[u8; 8] = b"SDNNUE05";
 /// A Nova network whose products also cross the two sides (`Clash`, RESEARCH-V4.md). The same
 /// file, except that byte 47 says which products there are.
 pub const CLASH_MAGIC: &[u8; 8] = b"SDNNUE09";
+/// A Nova network with a wider or deeper head (`Block`, RESEARCH-V4.md): four bytes more after the
+/// header, the first the number of blocks, and L2's weights in banks of 16 neurons.
+pub const DEEP_MAGIC: &[u8; 8] = b"SDNNUE10";
+/// Most blocks a head may have.
+const MAX_BLOCKS: usize = 16;
 /// Nova's head: output buckets, and the sizes of its two hidden layers.
 pub const NOVA_BUCKETS: usize = 16;
 const L2: usize = 16;
@@ -316,6 +321,51 @@ pub struct Head {
     /// skipping it, from L2's activations.
     pub w4: Vec<f32>,
     pub b4: Vec<f32>,
+    /// Neurons in L2: 16, or 32 as two banks. `w2` is [bucket][bank][input][16].
+    pub l2: usize,
+    pub blocks: Vec<Block>,
+}
+
+/// Two more layers that change L3's values instead of replacing them:
+/// s becomes clip(s + clip(U s + b) * (V s + c)). One half decides what matters here, the other what
+/// to add, and a block that has learned nothing adds nothing. The products use s in 127ths and int8
+/// weights at scale QB, like L2, which makes them several times cheaper than in floats.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Block {
+    /// U's two banks of 16 neurons, then V's: [bucket][4][input][16].
+    pub weights: Vec<i8>,
+    /// The same for `quads`; empty where the processor lacks the instructions.
+    pub quads: Vec<i8>,
+    /// b, then c: [bucket][2 L3].
+    pub biases: Vec<f32>,
+}
+
+impl Block {
+    fn new(weights: Vec<i8>, biases: Vec<f32>) -> Self {
+        Block { quads: quads::arrange(&weights), weights, biases }
+    }
+
+    #[inline]
+    fn apply(&self, b: usize, z: &mut [f32; L3]) {
+        let q: [u8; L3] = std::array::from_fn(|k| (z[k] * QP) as u8);
+        let mut out = [0f32; 2 * L3];
+        let biases = &self.biases[b * 2 * L3..][..2 * L3];
+        const BANK: usize = L3 * L2;
+        for (bank, out) in out.as_chunks_mut::<L2>().0.iter_mut().enumerate() {
+            let at = (b * 4 + bank) * BANK;
+            let y = match self.quads.get(at..at + BANK) {
+                Some(w) => quads::sums(&q, w),
+                None => sparse_l2(&q, &self.weights[at..][..BANK]),
+            };
+            for k in 0..L2 {
+                out[k] = y[k] as f32 * (1.0 / (QP * QB as f32)) + biases[bank * L2 + k];
+            }
+        }
+        let (gate, value) = out.split_at(L3);
+        for k in 0..L3 {
+            z[k] = fused(z[k], gate[k].clamp(0.0, 1.0), value[k]).clamp(0.0, 1.0);
+        }
+    }
 }
 
 /// Turns [bucket][rows][cols] into [bucket][cols][rows], or back.
@@ -337,7 +387,8 @@ impl Head {
         third: [Vec<f32>; 2],
         [w4, b4]: [Vec<f32>; 2],
     ) -> Self {
-        let w3t = transposed(&w3, L3, 2 * L2);
+        let l2 = b2.len() / NOVA_BUCKETS;
+        let w3t = transposed(&w3, L3, 2 * l2);
         let [w5, b5] = third;
         Head {
             w2q: quads::arrange(&w2),
@@ -350,6 +401,8 @@ impl Head {
             b5,
             w4,
             b4,
+            l2,
+            blocks: Vec::new(),
         }
     }
 }
@@ -406,7 +459,9 @@ impl Network {
     pub fn to_bytes(&self) -> Vec<u8> {
         if let Some(head) = &self.head {
             let clash = self.clash != Clash::None;
-            let mut out = if clash { CLASH_MAGIC } else { NOVA_MAGIC }.to_vec();
+            let deep = head.l2 != L2 || !head.blocks.is_empty();
+            let magic = if clash { CLASH_MAGIC } else { NOVA_MAGIC };
+            let mut out = if deep { DEEP_MAGIC } else { magic }.to_vec();
             out.extend((self.hidden as u32).to_le_bytes());
             out.extend(self.kings);
             let l4 = match self.clash {
@@ -419,7 +474,10 @@ impl Network {
                 }
                 clash => clash as u8,
             };
-            out.extend([NOVA_BUCKETS as u8, L2 as u8, L3 as u8, l4]);
+            out.extend([NOVA_BUCKETS as u8, head.l2 as u8, L3 as u8, l4]);
+            if deep {
+                out.extend([head.blocks.len() as u8, 0, 0, 0]);
+            }
             for part in [&self.feature_weights[..], &self.feature_biases] {
                 out.extend(part.iter().flat_map(|w| w.to_le_bytes()));
             }
@@ -427,6 +485,10 @@ impl Network {
             let w5 = transposed(&head.w5t, L3, L4);
             for part in [&head.b2, &head.w3, &head.b3, &w5, &head.b5, &head.w4, &head.b4] {
                 out.extend(part.iter().flat_map(|w| w.to_le_bytes()));
+            }
+            for block in &head.blocks {
+                out.extend(block.weights.iter().map(|&w| w as u8));
+                out.extend(block.biases.iter().flat_map(|w| w.to_le_bytes()));
             }
             return out;
         }
@@ -441,7 +503,9 @@ impl Network {
     }
 
     pub fn from_bytes(data: &[u8]) -> Result<Self, String> {
-        if data.len() >= 8 && (&data[..8] == NOVA_MAGIC || &data[..8] == CLASH_MAGIC) {
+        if data.len() >= 8
+            && [NOVA_MAGIC, CLASH_MAGIC, DEEP_MAGIC].contains(&data[..8].try_into().unwrap())
+        {
             return Self::from_nova_bytes(data);
         }
         if data.len() >= 8 && &data[..8] == TIDE_MAGIC {
@@ -561,7 +625,13 @@ impl Network {
         if king_buckets(&kings) > 32 {
             return Err("too many king buckets".into());
         }
-        let (clash, l4) = match (&data[..8] == CLASH_MAGIC, data[47]) {
+        let deep = &data[..8] == DEEP_MAGIC;
+        if deep && data.len() < 52 {
+            return Err("network file has the wrong length".into());
+        }
+        let (l2, blocks) = if deep { (data[45] as usize, data[48] as usize) } else { (L2, 0) };
+        let (clash, l4) = match (deep || &data[..8] == CLASH_MAGIC, data[47]) {
+            (true, 0) if deep => (Clash::None, 0),
             (false, l4) => (Clash::None, l4 as usize),
             (true, 1) => (Clash::All, 0),
             (true, 2) => (Clash::Half, 0),
@@ -571,17 +641,23 @@ impl Network {
         if clash != Clash::None && (!hidden.is_multiple_of(64) || products > NOVA_MAX) {
             return Err("unsupported hidden size".into());
         }
-        if data[44..47] != [NOVA_BUCKETS as u8, L2 as u8, L3 as u8] || (l4 != 0 && l4 != L4) {
+        if data[44..47] != [NOVA_BUCKETS as u8, l2 as u8, L3 as u8]
+            || (l4 != 0 && l4 != L4)
+            || !(l2 == L2 || l2 == 2 * L2)
+            || blocks > MAX_BLOCKS
+        {
             return Err("unsupported Nova head".into());
         }
         let rows = FEATURES * king_buckets(&kings);
         let nb = NOVA_BUCKETS;
-        let floats = nb * (L2 + L3 * 2 * L2 + L3 + l4 * (L3 + 1) + 2 * (L3 + 2 * L2) + 2);
+        let floats = nb * (l2 + L3 * 2 * l2 + L3 + l4 * (L3 + 1) + 2 * (L3 + 2 * l2) + 2);
+        let start = if deep { 52 } else { 48 };
+        let block = nb * 2 * L3 * (L3 + 4);
         let shorts = rows * hidden + hidden;
-        if data.len() != 48 + shorts * 2 + nb * products * L2 + floats * 4 {
+        if data.len() != start + shorts * 2 + nb * products * l2 + floats * 4 + blocks * block {
             return Err("network file has the wrong length".into());
         }
-        let mut at = 48;
+        let mut at = start;
         let mut i16s = |n: usize| {
             let v = data[at..at + 2 * n]
                 .as_chunks::<2>()
@@ -594,8 +670,8 @@ impl Network {
         };
         let feature_weights: Vec<i16> = i16s(rows * hidden);
         let feature_biases: Vec<i16> = i16s(hidden);
-        let w2: Vec<i8> = data[at..at + nb * products * L2].iter().map(|&b| b as i8).collect();
-        at += nb * products * L2;
+        let w2: Vec<i8> = data[at..at + nb * products * l2].iter().map(|&b| b as i8).collect();
+        at += nb * products * l2;
         let mut f32s = |n: usize| {
             let v: Vec<f32> = data[at..at + 4 * n]
                 .as_chunks::<4>()
@@ -606,12 +682,20 @@ impl Network {
             at += 4 * n;
             v
         };
-        let b2 = f32s(nb * L2);
-        let w3 = f32s(nb * L3 * 2 * L2);
+        let b2 = f32s(nb * l2);
+        let w3 = f32s(nb * L3 * 2 * l2);
         let b3 = f32s(nb * L3);
         let third = [f32s(nb * l4 * L3), f32s(nb * l4)];
-        let w4 = f32s(nb * 2 * (L3 + 2 * L2));
+        let w4 = f32s(nb * 2 * (L3 + 2 * l2));
         let b4 = f32s(nb * 2);
+        let mut head = Head::new(w2, [b2, w3, b3], third, [w4, b4]);
+        for part in data[at..].chunks_exact(block) {
+            let (weights, biases) = part.split_at(nb * 2 * L3 * L3);
+            head.blocks.push(Block::new(
+                weights.iter().map(|&w| w as i8).collect(),
+                biases.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect(),
+            ));
+        }
         Ok(Network {
             hidden,
             kings,
@@ -620,7 +704,7 @@ impl Network {
             output_weights: Aligned::default(),
             output_bytes: Vec::new(),
             output_biases: Vec::new(),
-            head: Some(Box::new(Head::new(w2, [b2, w3, b3], third, [w4, b4]))),
+            head: Some(Box::new(head)),
             tide: None,
             clash,
         })
@@ -935,31 +1019,36 @@ impl Network {
         }
         // L2 as integers, visiting only non-zero products; blocks of 8 zeros are skipped at once.
         let p = self.clash.products(h);
-        let w2 = &head.w2[b * p * L2..][..p * L2];
-        // First the indices of the non-zero products, without branching on each byte.
-        // Products are at most 127, so adding 0x7F to a byte sets its top bit exactly when it is
-        // not zero, with no carry into the next byte. Blocks of eight zeros cost one test.
-        let y = match head.w2q.get(b * p * L2..(b + 1) * p * L2) {
-            Some(w2q) => quads::sums(&prods[..p], w2q),
-            None => sparse_l2(&prods[..p], w2),
-        };
         // L2's dual activation: clipped, and clipped squared.
-        let mut d = [0f32; 2 * L2];
-        let b2 = &head.b2[b * L2..][..L2];
-        for k in 0..L2 {
-            let c = (y[k] as f32 * (1.0 / (QP * QB as f32)) + b2[k]).clamp(0.0, 1.0);
-            d[k] = c;
-            d[L2 + k] = c * c;
+        let l2 = head.l2;
+        let mut d = [0f32; 4 * L2];
+        let size = p * L2;
+        for bank in 0..l2 / L2 {
+            // First the indices of the non-zero products, without branching on each byte.
+            // Products are at most 127, so adding 0x7F to a byte sets its top bit exactly when it is
+            // not zero, with no carry into the next byte. Blocks of eight zeros cost one test.
+            let at = b * p * l2 + bank * size;
+            let y = match head.w2q.get(at..at + size) {
+                Some(w2q) => quads::sums(&prods[..p], w2q),
+                None => sparse_l2(&prods[..p], &head.w2[at..][..size]),
+            };
+            let b2 = &head.b2[b * l2 + bank * L2..][..L2];
+            for k in 0..L2 {
+                let c = (y[k] as f32 * (1.0 / (QP * QB as f32)) + b2[k]).clamp(0.0, 1.0);
+                d[bank * L2 + k] = c;
+                d[l2 + bank * L2 + k] = c * c;
+            }
         }
+        let d = &mut d[..2 * l2];
         let scales = tide.and_then(|t| t.scales);
         if let Some(s) = scales {
             d.iter_mut().zip(s).for_each(|(d, s)| *d *= s);
         }
-        let (w3, b3) = (&head.w3t[b * 2 * L2 * L3..][..2 * L2 * L3], &head.b3[b * L3..]);
+        let (w3, b3) = (&head.w3t[b * 2 * l2 * L3..][..2 * l2 * L3], &head.b3[b * L3..]);
         let mut z = match scales {
-            None => dense(w3, b3, &d),
+            None => dense(w3, b3, d),
             Some(s) => {
-                let mut z = sums(w3, b3, &d);
+                let mut z = sums(w3, b3, d);
                 let (factors, shifts) = s[2 * L2..].split_at(L3);
                 for k in 0..L3 {
                     z[k] = (z[k] * factors[k] + shifts[k]).clamp(0.0, 1.0);
@@ -970,17 +1059,20 @@ impl Network {
         if !head.b5.is_empty() {
             z = dense(&head.w5t[b * L3 * L4..][..L3 * L4], &head.b5[b * L4..], &z);
         }
-        let n = L3 + 2 * L2;
+        for block in &head.blocks {
+            block.apply(b, &mut z);
+        }
+        let n = L3 + 2 * l2;
         let out = |o: usize| {
             let row = &head.w4[(b * 2 + o) * n..][..n];
-            let (wz, wd): (&[f32; L3], &[f32; 2 * L2]) =
-                (row[..L3].try_into().unwrap(), row[L3..].try_into().unwrap());
+            let (wz, wd) = row.split_at(L3);
             let mut lanes = [0f32; 8];
-            for i in 0..L3 {
-                lanes[i % 8] += wz[i] * z[i];
-            }
-            for i in 0..2 * L2 {
-                lanes[i % 8] += wd[i] * d[i];
+            for (w, x) in [(wz, &z[..]), (wd, &d[..])] {
+                for (w, x) in w.as_chunks::<8>().0.iter().zip(x.as_chunks::<8>().0) {
+                    for i in 0..8 {
+                        lanes[i] += w[i] * x[i];
+                    }
+                }
             }
             let s = lanes.iter().sum::<f32>() + head.b4[b * 2 + o];
             (s * SCALE as f32).round() as i32

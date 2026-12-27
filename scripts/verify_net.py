@@ -1,4 +1,4 @@
-"""Checks a hidden-layer network (SDNNUE05) before and after training: does the engine compute what
+"""Checks a hidden-layer network (SDNNUE05, 09, 10) before and after training: does the engine compute what
 the trainer does, does every integer fit, do the neurons work, does storing it in small numbers cost anything?
 
     python3 scripts/verify_net.py ENGINE NET.nnue FENS.txt DATA.bin [CHECKPOINT.pt]
@@ -18,11 +18,13 @@ def check(ok, text):
 
 raw = open(path, "rb").read()
 h, kings, last = struct.unpack("<I", raw[8:12])[0], list(raw[12:44]), raw[47]
-clash, l4 = (last, 0) if raw[:8] == b"SDNNUE09" else (0, last)
+deep = raw[:8] == b"SDNNUE10"
+clash, l4 = (last, 0) if deep or raw[:8] == b"SDNNUE09" else (0, last)
+blocks = raw[48] if deep else 0
 T.NOVA, T.NOVA_L2, T.NOVA_L3 = True, raw[45], raw[46]
 torch.set_num_threads(1)
-net = T.Nova(h, kings, l4, clash); T.load_nova(net, path)
-print(f"{h} neurons a side, {max(kings) + 1} king buckets, L2 {T.NOVA_L2}, L3 {T.NOVA_L3}, L4 {l4}, products across the sides: {("none", "added", "half")[clash]}, {len(raw) / 1e6:.2f} MB")
+net = T.Nova(h, kings, l4, clash, blocks); T.load_nova(net, path)
+print(f"{h} neurons a side, {max(kings) + 1} king buckets, L2 {T.NOVA_L2}, L3 {T.NOVA_L3}, L4 {l4}, {blocks} blocks, products across the sides: {("none", "added", "half")[clash]}, {len(raw) / 1e6:.2f} MB")
 K = torch.tensor(kings)
 
 # 1. The same number from both programs, on every sample position (records as the engine writes them).
@@ -97,7 +99,7 @@ loss = lambda n: float(np.mean([T.loss_of(n, r, K).item() for r in test.split(10
 with torch.no_grad(): stored = loss(net)
 print(f"      held-out loss as stored {stored:.6f}")
 if len(sys.argv) > 5:
-    fine = T.Nova(h, kings, l4, clash); fine.load_state_dict(torch.load(sys.argv[5], map_location="cpu")["net"])
+    fine = T.Nova(h, kings, l4, clash, blocks); fine.load_state_dict(torch.load(sys.argv[5], map_location="cpu")["net"])
     with torch.no_grad(): exact = loss(fine)
     check(stored < exact * 1.02, f"rounding costs {stored / exact - 1:+.2%} of the loss ({exact:.6f} before)")
     m = fine.merged().detach()
