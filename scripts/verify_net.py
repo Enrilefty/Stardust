@@ -5,7 +5,7 @@ the trainer does, does every integer fit, do the neurons work, does storing it i
 
 FENS.txt has one `m fen`, `q fen` or `fen` a line, DATA.bin positions the network never trained on.
 Ends with PASSED or FAILED and the reasons. No GPU needed."""
-import struct, subprocess, sys
+import os, struct, subprocess, sys
 import numpy as np, torch
 sys.path.insert(0, "kaggle")
 import train_gpu as T
@@ -23,7 +23,7 @@ deep = counts or raw[:8] == b"SDNNUE10"
 clash, l4 = (last, 0) if deep or raw[:8] == b"SDNNUE09" else (0, last)
 blocks, panels, pool = (raw[48], max(raw[49], 1), max(raw[50], 1)) if deep else (0, 1, 1)
 T.NOVA, T.NOVA_L2, T.NOVA_L3 = True, raw[45], raw[46]
-torch.set_num_threads(1)
+torch.set_num_threads(int(os.environ.get("VERIFY_THREADS", 1)))
 net = T.Nova(h, kings, l4, clash, blocks, 3 if counts else 0, panels, pool); T.load_nova(net, path)
 print(f"{h} neurons a side, {max(kings) + 1} king buckets, L2 {T.NOVA_L2}, L3 {T.NOVA_L3}, L4 {l4}, {blocks} blocks, products across the sides: {("none", "added", "half")[clash]}, {panels} panels, {pool} products to an input, {len(raw) / 1e6:.2f} MB")
 K = torch.tensor(kings)

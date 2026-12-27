@@ -56,6 +56,7 @@ command -v cargo >/dev/null || [ -x "$HOME/.cargo/bin/cargo" ] || curl -sSf http
 export PATH="$HOME/.cargo/bin:$PATH"
 cd Stardust || exit 1
 export RUSTFLAGS="-C target-cpu=native"
+export VERIFY_THREADS=$((cores > 8 ? 8 : cores))
 { cargo build --release -q && (cd tools/binpack-text && cargo build --release -q); } || stop "Stardust did not build"
 
 # Data arrives in the background. The converters leave processors for the training.
