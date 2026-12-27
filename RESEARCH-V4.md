@@ -227,3 +227,18 @@ Three dials instead of dozens of thresholds. P is measured, so a new network nee
 - Halving the first layer cost almost nothing at 400 million positions, on either measure, and an evaluation takes 212 ns instead of 298 on an M2.
 - The slow pawn network has the lowest held-out error and the highest error inside the search. So far it has not earned its cost.
 - In the three networks with games, the order inside the search is the order in the games, and the held-out order is not. Three networks are few, and both ranges are wide, but it supports judging shapes this way.
+
+### The network for the paid run: 768 neurons, checked (27 December)
+
+768 x 2 clipped values, multiplied in pairs to 768 products, then 16 (value and square, 32 inputs) and 32 neurons, with a skip from the 16 to the outputs; one of 16 heads by piece count and queens; no king buckets. 1.45 MB.
+
+`scripts/verify_net.py` on networks trained for a minute with the final code, with and without king buckets:
+
+- Trainer and engine agree on 4,500 positions from inside searches: 0.28 centipawns apart on average, 1.3 at worst.
+- Sums fit their integers with room to spare. The largest possible sum of the second layer is 12.4 million of 2,147 million. In a fully trained 1024 network the first layer's worst case is 6,330 of 32,767.
+- All of the first hidden layer's neurons and 99% of the second's work. The same check fails the networks trained before the fix (44 to 54%).
+- Rounding the weights changes the loss by less than 2% either way.
+
+Search speed on an M2, time a position against today's network, 36 to 49 positions of 60,000 nodes, best of three: 768 flat +6%, 768 with 16 king buckets +25%, 1024 flat +17%, 1024 with king buckets +28%. The two 768 networks are barely trained and their trees differ, so take these as rough. Leaving king buckets out makes the file 13 times smaller, and at 400 million positions the flat 1024 network also had the lower error (0.00242 against 0.00248).
+
+The trainer now reads one entry a piece instead of one a square, with the same loss and gradients.

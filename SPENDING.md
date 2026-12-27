@@ -30,6 +30,23 @@ The card and its disk cost $0.36 an hour. The split is worked out from the hours
 | Doubletake | 6.2 | $2.22 | Error 0.00312 to 0.00298. **+33.4 ± 19.1 Elo** over Basic at equal positions a move (376 games); inside v3 it costs about 27% of the speed on an M2, so its long games decide |
 | Mentor | 6.15 | about $2.21 | Error 0.00253, the lowest of the three, from a random start. Games inside v3 started on 26 December |
 
+## Plan for the v4 run (not paid yet)
+
+One network: 768 neurons a side, two hidden layers (16 and 32), format SDNNUE05, on about 5 billion Leela positions. One RTX 4090 at $0.34 an hour with 240 GB of disk, about $0.375 together. `scripts/train-v4.sh` trains while the data is converted, so preparation costs little extra time.
+
+| Part | Hours | Cost |
+|---|---:|---:|
+| Setting up, first data, a short training checked against the engine | about 0.5 | $0.19 |
+| Training, with the data still arriving for the first hours | about 24.5 | $9.20 |
+| Copying the results | up to 0.75 | $0.28 |
+| **Total** | **about 26** | **about $9.70** |
+
+The script ends the training at $9.60 at the latest and the machine then stops itself. It needs a deposit of $10; $0.93 is left from the first run.
+
+Success: at 60+0.6 the new network beats the installed one, both with the search settings unchanged. Lower error alone is not success.
+
+Before paying: the free rehearsal of the whole script passes; the comparison with king buckets and the test of training on search positions are in.
+
 ## Plan for the first paid run
 
 One RTX 4090 at $0.34 an hour, with 120 GB of disk about $0.36. The author chose a larger share for the main network.
