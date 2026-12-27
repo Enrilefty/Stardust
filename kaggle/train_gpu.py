@@ -641,6 +641,7 @@ def load_doubletake(net, path):
 RESULT_WEIGHT = 0.1  # share of the game result in the target; set by --result-weight
 ORDER = 0.0005  # weight of the move table's loss beside the score's; set by --order-weight
 HARD = 0.0  # extra weight on the positions the network gets most wrong; set by --hard
+UNLEVEL = 0.0  # extra weight on positions that are not level; set by --unlevel
 
 
 def blocks(chunks):
@@ -695,6 +696,11 @@ def loss_of(net, rec, kings, train=False):
         # gradient leans towards the positions the network currently misjudges.
         miss = (guess - target).abs().detach()
         w = 1 + HARD * miss / (miss.mean() + 1e-9)
+        per = per * (w / w.mean())
+    if train and UNLEVEL > 0:
+        # 70% of Leela's positions are within 20 centipawns of level, so the average is mostly about
+        # calling draws. The weight grows to 1 + UNLEVEL at 60 centipawns (0.15) and stays there.
+        w = 1 + UNLEVEL * (score.abs() / 0.15).clamp(max=1)
         per = per * (w / w.mean())
     return (per + U * (u - error) ** 2).mean() + order
 
@@ -848,6 +854,7 @@ def main():
     ap.add_argument("--hf-repo", default="", help="for example name/stardust-nnue")
     ap.add_argument("--hours", type=float, default=0, help="train for this long instead of --epochs")
     ap.add_argument("--result-weight", type=float, default=0.1)
+    ap.add_argument("--unlevel", type=float, default=0, help="extra weight on positions that are not level")
     ap.add_argument("--hard", type=float, default=0,
                     help="hard-example weighting: 0 off; 1 gives a position with twice the mean error 1.5x the weight")
     ap.add_argument("--kings", choices=["buckets", "flat"], default="buckets",
@@ -893,10 +900,11 @@ def main():
         args.stream = True
     # A warm start only needs to adjust a trained network; a full rate undoes it.
     args.lr = args.lr or (0.0003 if args.init else 0.001)
-    global RESULT_WEIGHT, NOVA, HARD, MENTOR, ORDER
+    global RESULT_WEIGHT, NOVA, HARD, UNLEVEL, MENTOR, ORDER
     ORDER = args.order_weight
     RESULT_WEIGHT = args.result_weight
     HARD = args.hard
+    UNLEVEL = args.unlevel
     NOVA = args.arch in ("nova", "tide")
     MENTOR = args.arch == "mentor"
     timed = args.hours > 0
@@ -1078,7 +1086,7 @@ def main():
         # loss, so the plain held-out loss cannot pick its best epoch: keep the latest.
         if hf:
             hf.wait()
-        if improved or HARD > 0:
+        if improved or HARD > 0 or UNLEVEL > 0:
             save(net, args.out)
         torch.save({"hidden": args.hidden, "kings": layout, "layers": layers, "epochs": args.epochs, "epoch": epoch, "loss": loss,
                     "used": used, "best": best, "stale": stale, "net": net.state_dict(), "opt": opt.state_dict(),

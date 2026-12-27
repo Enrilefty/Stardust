@@ -133,7 +133,35 @@ Held-out error, 1024 neurons, 50 million positions an epoch, lower is better:
 | both | 0.00289 | 0.00255 | 0.00246 | |
 | both-flat | 0.00282 | 0.00253 | 0.00243 | |
 
-- **Hidden layers are worth a lot**: 14% less error than today's network.
+- **Hidden layers cut the average error by 14%, but that did not win games** (see below).
 - **The first, slow version of the slow network adds little so far**: 0.00246 against 0.00249 at the same epoch, one run each. It is also the version that was too slow in the engine.
 - **Without king buckets the error is no worse, here slightly better.** `two-flat` will show whether the slow network is the reason. Buckets split the data, so they may gain more from a long training than this comparison shows.
 - `three-warm` started from trained weights, so it is not a fair rival to the others.
+- `two-flat` ends at 0.00242, the same as `both-flat`: so far the slow network explains none of the gain without king buckets.
+
+### Lower error, fewer wins: the average hides the positions that matter
+
+400 games each at 40,000 positions a move, all with margins tuned for an older network:
+
+| Match | Elo |
+|---|---|
+| two vs plain, same training | −31.4 ± 23.7 |
+| three vs two | 0.0 ± 23.1 |
+| two vs the network from the rented machine | −159.9 ± 38.6 (172 games) |
+
+The engine is not at fault: it agrees with the trainer to 0.27 centipawns on average. Error on 50,000 labelled positions (×100,000, `scripts/stages.py`):
+
+| Label (centipawns) | Share | plain | two |
+|---|---|---|---|
+| under 20 | 70% | 106 | 86 |
+| 20 to 60 | 21% | 180 | 196 |
+| 60 to 150 | 5% | 251 | **339** |
+| 150 to 400 | 2% | 950 | **1048** |
+| over 400 | 2% | 3405 | 2541 |
+
+Hidden layers learned to recognise dead draws and won games. Where one side is somewhat better they are worse, and those are the positions a game turns on. Grouping by label favours the network that is less cautious, so part of this gap may be the scale of the scores and not knowledge. Two tests separate the causes:
+
+1. **Scale.** The two-layer scores are smaller on typical positions (median 36 against 51 centipawns), and the margins were tuned for the larger ones. The same network with its outputs × 1.3 plays plain.
+2. **Training.** `--unlevel 4` gives positions 60 or more centipawns from level five times the weight. `plain`, `two` and `two-flat` are trained that way (`stardust-shapes-4`).
+
+**No architecture will be chosen by average error alone.** Every candidate also plays.
