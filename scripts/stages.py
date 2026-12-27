@@ -4,7 +4,7 @@
     python3 scripts/stages.py report DIR      the table so far
 
 At each stage: every network and its checkpoint are kept in $STAGES/hHOUR and saved whole; then
-1. equal positions: 800 games at 30,000 positions a move against the newest search with its own network;
+1. equal positions: 800 games a network at 30,000 positions a move against the newest search with its own network;
 2. CCRL's kind of clock: 40 moves a minute, repeating, 256 MB, one thread, five-piece tables, level
    openings, against that same engine and against Stockfish at full strength.
 One game to a core and both engines of a game on that core, so that a busy machine is fair to both. Pairs
@@ -113,6 +113,7 @@ def main(stage):
         assert "error" not in got and "readyok" in got, got
     open(f"{folder}/ready", "w").close()  # the networks may be copied now
     whole = lambda net: f"{folder}/{net}-whole.nnue"
+    equal = int(os.environ.get("EQUAL", equal))
     cut = 25  # pairs in a job
     play([(whole(n), "search", f"{folder}/equal/{n}-search-{i:03}",
            ["--nodes", "30000", "--pairs", str(cut), "--seed", str(1 + i * cut), "--book", "books/varied.txt"], False)
