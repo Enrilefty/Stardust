@@ -97,3 +97,22 @@ Share of cuts that were wrong, by plies left:
 - One idea at a time at 60 s + 0.6 s gives a margin of about ±10 Elo per 12-hour run. Most single search ideas are worth less than that, which is why so many here ended as "neutral". Test bundles of related changes, then take a bundle apart only if it wins.
 - The 41 settings were fitted to the old tree. After a change of shape they need fitting again before the shape is judged finally.
 - Small-budget results have not carried over to long games here before (`v3-r2-tuned`), so they only choose what to test next.
+
+## Work saved against moves kept
+
+2026-12-27, no games. *Work* is positions searched to finish depth 15 (200 fixed positions, `tools/fixed.py`). *Moves* is the change in expected score per 1,000 moves picked at 100,000 positions a move, over 1,500 fixed positions, judged by a search ten times deeper (`tools/regret.py`).
+
+| Change | Work | Depth at equal work | Moves |
+|---|---:|---:|---:|
+| Half the positions (for scale) | | −1.7 | −4.1 ± 1.6 |
+| Lean tree (`chk:0;multi:1;neg:2;negcut:1;nullr:2`) | | +1.3 | −1.5 ± 2.1 |
+| Penalty for moves tried first ×1.5 | −15% ± 5 | +0.3 | −1.2 ± 2.1 |
+| Penalty ×2 | | +0.6 | −1.0 ± 1.8 |
+| History near the root ×3 | −5% ± 6 | 0.0 | +0.3 ± 1.7 |
+| Penalty ×1.5, near the root ×3, pawn history | | +0.5 | −0.9 ± 2.0 |
+
+- **Extra depth from a smaller tree bought no better moves in any of these.** None is adopted.
+- The test sees halved thinking clearly, and leans the same way as the long games on the lean tree. At 1,500 positions it cannot see changes worth less than about half of halved thinking.
+- More kinds of history did not shrink the tree: plies 4 and 6 +2% ± 6, by pawns −4% ± 6, credit from the hash table +8% ± 5, five together +17% ± 6.
+- Where positions go to depth 15 (30 positions, 7.7M searched): ordinary search 57%, full re-search after a reduction 22% (confirmed 64% of the time), singular checks 10%, null move 5% (works 44% of the time), ProbCut 4%, razoring 1%.
+- Three suspected flaws, fixed as a trial, changed the tree by less than the margin (±6%): capture-only results replacing stored searches of 1 to 3 plies, the depth correction of a reduced move applied again in the singular check, and skipped captures left out of the returned bound.
