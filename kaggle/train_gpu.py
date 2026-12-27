@@ -224,7 +224,7 @@ class Nova(torch.nn.Module):
         if levels:
             if max(kings):
                 raise SystemExit("--levels needs --kings flat")
-            self.step = torch.nn.Parameter(torch.full((hidden,), 0.1 / levels))  # each neuron's own step
+            self.step = torch.nn.Parameter(torch.full((hidden,), max(0.1 / levels, 1 / QA)))  # each neuron's own step
         nb, l2, l3 = NOVA_BUCKETS, NOVA_L2, NOVA_L3
         r = lambda *n: torch.nn.Parameter((torch.rand(*n) - 0.5) * 2 / math.sqrt(n[-1]))
         self.w2, self.b2 = r(nb, l2, self.products), torch.nn.Parameter(torch.full((nb, l2), START))
@@ -243,8 +243,9 @@ class Nova(torch.nn.Module):
         """The first layer in whole steps, weights and biases. A neuron then only counts: at most 32
         pieces of at most `levels` each, so 1 (three values) or 3 (three bits) cannot overflow a byte."""
         a = self.step.clamp_min(1e-3)
+        most = 127 - 32 * self.levels if self.levels <= 3 else 32767 - 32 * self.levels  # what the pieces leave for the bias
         whole = lambda x: x + (torch.round(x) - x).detach()
-        return a * whole((Net.merged(self) / a).clamp(-self.levels, self.levels)), a * whole((self.fb / a).clamp(-31, 31))
+        return a * whole((Net.merged(self) / a).clamp(-self.levels, self.levels)), a * whole((self.fb / a).clamp(-most, most))
 
     def merged(self):
         return self.in_steps()[0] if self.levels else Net.merged(self)
@@ -978,7 +979,7 @@ def main():
     ap.add_argument("--arch", choices=["v3", "nova", "tide", "doubletake", "mentor"], default="v3",
                     help="nova: the SDNNUE05 network of ARCHITECTURE.md; doubletake: SDNNUE07, DOUBLETAKE.md; "
                          "mentor: the transformer of MENTOR.md, --hidden 128, 256 or 384 wide")
-    ap.add_argument("--levels", type=int, default=0, help="nova, flat: first-layer weights in whole steps from -N to N (1: three values, 3: three bits)")
+    ap.add_argument("--levels", type=int, default=0, help="nova, flat: first-layer weights in whole steps from -N to N (1: three values, 3: three bits, both with sums in a byte; 127: a byte a weight)")
     ap.add_argument("--blocks", type=int, default=0, help="nova: gated residual blocks after the second hidden layer, two layers each")
     ap.add_argument("--l4", type=int, default=0, help="nova: neurons in a third hidden layer (0: none)")
     ap.add_argument("--clash", type=int, default=0, choices=[0, 1, 2],
