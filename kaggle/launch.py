@@ -19,6 +19,7 @@
                                                  # net=KERNEL:FILE plays TEST with a trained network, basenet= the same for BASE,
                                                  # test=Name=Value,... and base=... set UCI options
     python3 kaggle/launch.py stockfish REF [REF...] [vs sf_18@40/60 sf_19:3190@40/60]  # 50 games against each Stockfish (CPU); SETS=2212:10 before it for 20
+    python3 kaggle/launch.py gauntlet REF      # its rating on CCRL's scale, from games against engines CCRL has rated (CPU)
     python3 kaggle/launch.py speed NAME [net=KERNEL] [depth=N,N] REF[=FILE]...  # how fast versions search on Kaggle's processor (CPU)
     python3 kaggle/launch.py moves NAME SPEC   # versions compared by the moves they pick, judged by a deep search (CPU; kaggle/moves.py)
     python3 kaggle/launch.py movetune NAME PARAMS [REF COUNT NODES JUDGE SEED]  # tune settings by picked moves (CPU; kaggle/movetune.py)
@@ -201,6 +202,16 @@ elif what == "speed":
          {"cells": [{"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": "".join(run)}],
           "metadata": notebook("tune.ipynb", {})["metadata"], "nbformat": 4, "nbformat_minor": 4},
          gpu=False, kernels=[f"{USER}/{kernel}"] if kernel else [])
+elif what == "gauntlet":
+    # A version's rating on CCRL's scale, from games against engines CCRL has rated (kaggle/gauntlet.py).
+    ref = subprocess.run(["git", "rev-parse", "--short=8", f"{sys.argv[2]}^{{commit}}"], cwd=HERE, check=True, capture_output=True, text=True).stdout.strip()
+    code = open(os.path.join(HERE, "gauntlet.py")).read()
+    run = [f"open('/tmp/gauntlet.py', 'w').write({code!r})\n",
+           "!curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -q\n",
+           f"!cd /tmp && PATH=$HOME/.cargo/bin:$PATH python3 -u gauntlet.py {ref} 11 2>&1\n"]
+    push(f"stardust-gauntlet-{ref}", f"stardust-gauntlet-{ref}",
+         {"cells": [{"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": "".join(run)}],
+          "metadata": notebook("tune.ipynb", {})["metadata"], "nbformat": 4, "nbformat_minor": 4}, gpu=False)
 elif what == "moves":
     name, spec = sys.argv[2], open(sys.argv[3]).read()
     code = open(os.path.join(HERE, "moves.py")).read()
