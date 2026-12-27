@@ -201,6 +201,31 @@ def awake(c, bucket):
     return (on[seen] > 0).float().mean().detach()
 
 
+def wake(net, run, average):
+    """Brings back hidden neurons that no position switches on, by raising their bias until one position in
+    a hundred does; the same for neurons that are always fully on. The leak alone did not: with 10,240
+    neurons in the first layer, 30% of the first hidden layer was silent after a billion positions.
+    `average` gives the averaged copy of a parameter, which moves along, or nothing."""
+    net.watch = []
+    with torch.no_grad():
+        run()
+        changed = 0
+        for bias, x, bucket in net.watch:
+            for b in range(NOVA_BUCKETS):
+                here = x[bucket == b]
+                if len(here) < 200:
+                    continue
+                here = here.float().sort(0).values
+                top, low = here[int(len(here) * 0.99)], here[int(len(here) * 0.01)]
+                move = torch.where(here[-1] <= 0, 0.02 - top, torch.where(here[0] >= 1, 0.98 - low, torch.zeros_like(top)))
+                bias[b] += move
+                if (copy := average(bias)) is not None:
+                    copy[b] += move
+                changed += int((move != 0).sum())
+    net.watch = None
+    return changed
+
+
 class Nova(torch.nn.Module):
     """L1 (factorised king buckets) -> pairwise product -> per-bucket deep head
     with a skip connection, two outputs: score and its expected error."""
@@ -227,6 +252,7 @@ class Nova(torch.nn.Module):
             self.layers += ("panels", panels, "pool", pool)
         # A middle stage of 64 neurons with `mid` gated blocks of its own, between L2 and L3 (-1: none).
         self.mid = mid
+        self.watch = None  # a list while `wake` looks at the hidden neurons before their clipping
         if mid >= 0:
             self.layers += ("mid", mid)
             if levels > 3 or l4:
@@ -332,6 +358,8 @@ class Nova(torch.nn.Module):
         w2 = self.stored(self.w2).unflatten(1, (self.panels, -1)).transpose(0, 1).flatten(1, 2)
         y = torch.bmm(act.transpose(0, 1), w2.transpose(1, 2)).unflatten(2, (NOVA_BUCKETS, -1)).permute(1, 2, 0, 3).flatten(2)
         y = y[torch.arange(n, device=y.device), bucket] + self.b2[bucket]
+        if self.watch is not None:
+            self.watch.append((self.b2, y, bucket))
         c = clip(y)
         self.awake = awake(c, bucket), None
         d = torch.cat([c, c * c], 1)
@@ -341,6 +369,11 @@ class Nova(torch.nn.Module):
         def layer(w, b, x):  # every bucket's neurons, then the right bucket's: far less memory than a copy of its weights a position
             return (x @ w.flatten(0, 1).t() + b.flatten()).view(n, NOVA_BUCKETS, -1)[rows, bucket]
 
+        def first(w, b, x):
+            z = layer(w, b, x)
+            if self.watch is not None:
+                self.watch.append((b, z, bucket))
+            return clip(z)
 
         def gated(z, u, bu, v, bv):
             u, v = self.stored(u), self.stored(v)
@@ -351,14 +384,14 @@ class Nova(torch.nn.Module):
 
         seen = d
         if self.mid >= 0:
-            z = clip(layer(self.stored(self.wa), self.ba, grid(d)))
+            z = first(self.stored(self.wa), self.ba, grid(d))
             self.awake_mid = awake(z, bucket)
             if self.mid:
                 z = gated(z, self.mu, self.mbu, self.mv, self.mbv)
             seen = torch.cat([z, d], 1)
-            z = clip(layer(self.stored(self.w3), self.b3, grid(z)))
+            z = first(self.stored(self.w3), self.b3, grid(z))
         else:
-            z = clip(layer(self.w3, self.b3, d))
+            z = first(self.w3, self.b3, d)
         if self.l4:
             z = clip(layer(self.w5, self.b5, z))
         self.values = c.detach(), z.detach()
@@ -1088,6 +1121,7 @@ def main():
                     help="nova: the SDNNUE05 network of ARCHITECTURE.md; doubletake: SDNNUE07, DOUBLETAKE.md; "
                          "mentor: the transformer of MENTOR.md, --hidden 128, 256 or 384 wide")
     ap.add_argument("--levels", type=int, default=0, help="nova, flat: first-layer weights in whole steps from -N to N (1: three values, 3: three bits, both with sums in a byte; 127: a byte a weight)")
+    ap.add_argument("--wake", type=int, default=500, help="nova: every this many steps, wake hidden neurons that no position switches on (0: never)")
     ap.add_argument("--mid", type=int, default=-1, help="nova: a stage of 64 neurons with this many gated blocks between the first hidden layer and the last (-1: none)")
     ap.add_argument("--width-lr", type=int, default=1, help="nova: smaller steps for first layers wider than 1,024 a panel (0: the same steps)")
     ap.add_argument("--panels", type=int, default=1, help="nova: slices of the first layer; each bank of 16 --l2 neurons reads only its own")
@@ -1269,6 +1303,7 @@ def main():
     # scored on the held-out positions and the better one is kept.
     params = [p for p in net.parameters() if p.requires_grad]
     ema = [p.detach().clone() for p in params] if args.ema > 0 else None
+    averages = {id(p): e for p, e in zip(params, ema or [])}
 
     def swap_in_ema():
         with torch.no_grad():
@@ -1349,6 +1384,7 @@ def main():
             g["lr"] = lr * g["share"]
         start = time.time()
         tick, last_save, seen = start, start, 0
+        woken = 0
         for n, batch in enumerate(batches()):
             if timed and n % 100 == 0:
                 now = time.time()
@@ -1375,6 +1411,9 @@ def main():
             opt.step()
             steps += 1
             seen += len(batch)
+            # Not in the last part of the training, so that what has woken up can still find its use.
+            if args.wake and isinstance(net, Nova) and steps % args.wake == 0 and (used / budget if timed else (epoch - 1) / args.epochs) < 0.7:
+                woken += wake(net, lambda: loss_of(net, batch, kings, train=False), lambda p: averages.get(id(p)))
             if isinstance(net, (Nova, Tide, Doubletake)):
                 net.clamp_weights()  # only the integer layers; the head is float
             elif not MENTOR:
@@ -1412,6 +1451,8 @@ def main():
               + (", best so far" if improved else f", no better for {stale}"), flush=True)
         if NOVA:
             print(f"  share of L2 inputs in use: {net.busy:.3f}; hidden neurons awake: {net.awake[0]:.0%} and {net.awake[1]:.0%}", flush=True)
+            if woken:
+                print(f"  {woken} times a silent neuron was woken", flush=True)
         if getattr(net, "moves", ""):
             print(f"  move table: surprise {net.surprise:.4f}, first {net.first:.4f}, move known {net.known:.3f}", flush=True)
         if hf:
