@@ -1238,6 +1238,7 @@ impl Searcher {
         if !pv_node && !in_check && !is_mate(beta) && excluded.is_none() {
             // Margins widen with uncertainty: prune only when the score is trustworthy.
             let margin = self.pruning.winning(depth - improving as i32, eval.uncertainty);
+            let margin = (margin as f32 * k.rfpx) as i32;
             let far = k.rfpmore > 0.0
                 && depth as f32 <= 7.0 + k.rfpmore
                 && (tt_move.is_none() || tt_move.is_capture());
@@ -1245,7 +1246,9 @@ impl Searcher {
                 return eval.score - ((eval.score - beta) as f32 * k.pull) as i32;
             }
             if self.pruning.reaches(depth, 1)
-                && eval.score + self.pruning.losing(depth, eval.uncertainty) < alpha
+                && alpha
+                    > eval.score
+                        + (self.pruning.losing(depth, eval.uncertainty) as f32 * k.razx) as i32
             {
                 let s = self.quiesce(board, alpha, beta, ply);
                 if s <= alpha {
@@ -1463,7 +1466,9 @@ impl Searcher {
                 let far_below = quiet
                     && !pv_node
                     && self.pruning.reaches(judged, 2)
-                    && eval.score + self.pruning.futility(judged, eval.uncertainty) <= alpha;
+                    && eval.score
+                        + (self.pruning.futility(judged, eval.uncertainty) as f32 * k.futx) as i32
+                        <= alpha;
                 if far_below && judged != depth {
                     // This move's own reduction is part of the reason: others may stay.
                     continue;
@@ -1475,7 +1480,8 @@ impl Searcher {
                 if quiet
                     && (far_below
                         || (k.countall > 0.0 || self.pruning.reaches(depth, 2))
-                            && index as i32 > self.pruning.move_count(depth, improving))
+                            && index as f32
+                                > self.pruning.move_count(depth, improving) as f32 * k.cntx)
                 {
                     // Neither reason goes away, so every quiet move left goes at once,
                     // except those that give check.
@@ -1486,15 +1492,28 @@ impl Searcher {
                 }
                 if quiet && self.pruning.reaches(judged, 3) {
                     let h = history.unwrap_or_else(|| self.quiet_history(board, m, ply));
-                    if h < self.pruning.history(judged) {
+                    if (h as f32) < self.pruning.history(judged) as f32 * k.histx {
                         continue;
                     }
                     history = Some(h);
                 }
-                let limit = self.pruning.exchange(depth, quiet);
+                let limit = (self.pruning.exchange(depth, quiet) as f32 * k.seex) as i32;
                 if depth <= 6 && !board.see_ge(m, limit) {
                     continue;
                 }
+            }
+
+            // In check, once one escape has been tried, a late quiet one must at least not lose
+            // the piece that moves.
+            if k.escape > 0.0
+                && in_check
+                && quiet
+                && ply > 0
+                && best > -MATE_BOUND
+                && depth <= 6
+                && (index as f32 > k.escape || !board.see_ge(m, 0))
+            {
+                continue;
             }
 
             self.prefetch(board.hash_after(m));
@@ -1886,7 +1905,7 @@ impl Searcher {
         let mut best_move = Move::NONE;
         // Too little to win back to alpha, even if the piece came for free. Alpha only
         // rises, so moves that fail this now need no closer look.
-        let ahead = stand + self.pruning.delta();
+        let ahead = stand + (self.pruning.delta() as f32 * self.knobs.deltax) as i32;
         let hopeless = |m: Move, alpha: i32| {
             let gain = [100, 320, 330, 500, 950, 0][board.kind_at(m.to()).map_or(0, |k| k.idx())];
             !in_check && m.promotion().is_none() && ahead + gain <= alpha
@@ -1897,6 +1916,9 @@ impl Searcher {
         let back = back.map(|p| p % 64);
         let mut seen = 0;
         while let Some(m) = picker.next(board) {
+            if k.qescape > 0.0 && in_check && best > -MATE_BOUND && m.is_quiet() {
+                continue;
+            }
             if !in_check {
                 if hopeless(m, alpha) {
                     continue;

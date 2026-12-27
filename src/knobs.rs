@@ -109,6 +109,18 @@ knobs! {
     calmband = 60.0,
     /// 1: a side that can repeat an earlier position with its next move scores at least a draw.
     soon = 0.0,
+    /// How careful each shallow cut is, against today: its margin (or count) times this.
+    futx = 1.0,
+    rfpx = 1.0,
+    cntx = 1.0,
+    seex = 1.0,
+    histx = 1.0,
+    razx = 1.0,
+    deltax = 1.0,
+    /// In check: 1 lets the shallow rules drop late quiet escapes that give up material or come
+    /// after this many; in quiescence, 1 stops at the first quiet escape that does not lose.
+    escape = 0.0,
+    qescape = 0.0,
     /// The part of a ply lost in rounding a reduction is carried down the line (0: forgotten).
     carry = 0.0,
     /// A quiet remembered move that refutes the position from the table gets its history reward.
