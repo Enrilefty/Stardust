@@ -51,6 +51,7 @@ Tested before paying: all three trainings and the engine check, tiny, on the aut
 
 1. The comparison finishes as planned, on its own machine with its own limit of $4.50.
 2. Then each network gets a long training of its own with what is left of its $3, on more months of data, with a limit on every machine. Equal money, not equal positions: a smaller network sees more positions for the same price.
+   The third network of this long round is 1,024 neurons with ordinary weights and the same 128, 64 and 32 neurons and gated layers as the other two, not today's design without hidden layers. Today's design is stopped before it trains in the comparison; v3's finished network serves as the yardstick in the games instead.
 3. Games between the three long-trained networks decide, not the error alone.
 
 ## Plan for the first paid run
