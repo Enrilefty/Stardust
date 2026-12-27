@@ -139,6 +139,28 @@ impl WorthCounts {
     }
 }
 
+/// A fair sample of a stream of positions of unknown length.
+pub struct Visited {
+    pub boards: Vec<Board>,
+    pub size: usize,
+    pub seen: usize,
+    pub rng: Rng,
+}
+
+impl Visited {
+    fn add(&mut self, board: &Board) {
+        self.seen += 1;
+        if self.boards.len() < self.size {
+            self.boards.push(*board);
+        } else {
+            let at = self.rng.below(self.seen);
+            if at < self.size {
+                self.boards[at] = *board;
+            }
+        }
+    }
+}
+
 pub struct Searcher {
     pub tt: Arc<Table>,
     /// Extra searchers that share the table, one per extra thread.
@@ -196,6 +218,8 @@ pub struct Searcher {
     refresh: RefreshCache,
     /// The slow network's answers for the pawns and kings seen so far.
     tide: TideCache,
+    /// Collects a random sample of the positions the network is asked about (`gen-visited`).
+    pub visited: Option<Box<Visited>>,
     /// Boards on the current line, and which of them have an accumulator.
     line: Vec<Board>,
     ready: Vec<bool>,
@@ -307,6 +331,7 @@ impl Searcher {
             acc: vec![Accumulator::default(); MAX_PLY + 2],
             refresh: RefreshCache::default(),
             tide: TideCache::default(),
+            visited: None,
             line: vec![Board::startpos(); MAX_PLY + 2],
             ready: vec![false; MAX_PLY + 2],
             worth_acc: vec![Accumulator::default(); MAX_PLY + 2],
@@ -709,6 +734,9 @@ impl Searcher {
             _ => {
                 self.sync_accumulators(ply);
                 let score = self.evaluator.score(board, &self.acc[ply], &mut self.tide);
+                if let Some(sample) = &mut self.visited {
+                    sample.add(board);
+                }
                 self.eval_cache[slot] = (board.hash, Eval { score, uncertainty: UNKNOWN });
                 score
             }
@@ -725,6 +753,9 @@ impl Searcher {
 
     fn network_eval(&mut self, board: &Board, ply: usize) -> Eval {
         self.sync_accumulators(ply);
+        if let Some(sample) = &mut self.visited {
+            sample.add(board);
+        }
         self.evaluator.evaluate(board, &self.acc[ply], &mut self.tide)
     }
 

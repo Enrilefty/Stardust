@@ -7,6 +7,7 @@
     python3 kaggle/launch.py nova [HOURS] [ROUND] # train Nova on Leela months; round 2+ continues the last round (GPU)
     python3 kaggle/launch.py shapes N [SHAPE...]  # which network shape learns most from the same positions? (GPU)
     python3 kaggle/launch.py shapes-cpu N SHAPE... # the same, small, on free processors
+    python3 kaggle/launch.py visited SEED...     # training positions from inside the search (CPU)
     python3 kaggle/launch.py v3 [HOURS] [ROUND]   # the fast 1024 net on Leela data, 5-10 hour checked rounds (GPU)
     python3 kaggle/launch.py tune                # retune the 41 search settings (CPU)
     python3 kaggle/launch.py worth  [SEED...]    # move-pruner labels: every legal move judged by a depth-16 search (CPU)
@@ -153,6 +154,10 @@ elif what == "shapes":
     check_quota(8)
     push(f"stardust-shapes-{r}", f"stardust-shapes-{r}",
          notebook("shapes.ipynb", {"SHAPES": sys.argv[3:]} if len(sys.argv) > 3 else {}), gpu=True)
+elif what == "visited":
+    for seed in sys.argv[2:]:
+        push(f"stardust-visited-{seed}", f"stardust-visited-{seed}",
+             notebook("visited.ipynb", {"SEED": int(seed)}), gpu=False)
 elif what == "shapes-cpu":
     # shapes-cpu N SHAPE...: the same with 256 neurons and 100 million positions, on free processors.
     push(f"stardust-shapes-cpu-{sys.argv[2]}", f"stardust-shapes-cpu-{sys.argv[2]}",

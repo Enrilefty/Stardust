@@ -2,7 +2,7 @@
 use crate::board::Board;
 use crate::eval::Evaluator;
 use crate::pruning::{Pruning, WEIGHTS};
-use crate::search::{is_mate, Limits, Searcher};
+use crate::search::{is_mate, Limits, Searcher, Visited};
 use crate::syzygy::Wdl;
 use crate::types::*;
 use std::fs::OpenOptions;
@@ -509,6 +509,61 @@ pub fn score_games(o: &DataOptions) -> std::io::Result<()> {
                         if n.is_multiple_of(100_000) {
                             out.flush().ok();
                             eprintln!("{n} positions");
+                        }
+                    }
+                }
+            });
+        }
+    });
+    println!("{} positions", done.load(Ordering::Relaxed));
+    out.into_inner().unwrap().flush()
+}
+
+/// Training data from inside the search. Reads `fen|...` lines, searches each with `walk` nodes,
+/// takes a random `take` of the positions the network was asked about, and scores those with
+/// `o.nodes` nodes. Networks trained only on game positions misjudge these (RESEARCH-V4.md).
+/// The game's result is unknown, written as 3; the trainer then uses the score alone.
+pub fn gen_visited(o: &DataOptions, walk: u64, take: usize) -> std::io::Result<()> {
+    use std::io::BufRead;
+    let input = Mutex::new(std::io::BufReader::new(std::io::stdin()).lines());
+    let out = Mutex::new(BufWriter::new(std::fs::File::create(&o.output)?));
+    let done = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for t in 0..o.threads.max(1) as u64 {
+            let (input, out, done) = (&input, &out, &done);
+            scope.spawn(move || {
+                let mut walker = Searcher::new(1, o.evaluator.clone());
+                let mut judge = Searcher::new(8, o.evaluator.clone());
+                let limits = |nodes| Limits { nodes: Some(nodes), ..Default::default() };
+                let rng = Rng(o.seed.wrapping_mul(1_000_003).wrapping_add(t));
+                walker.visited =
+                    Some(Box::new(Visited { boards: Vec::new(), size: take, seen: 0, rng }));
+                loop {
+                    let Some(Ok(line)) = input.lock().unwrap().next() else { break };
+                    let Ok(root) = Board::from_fen(line.split('|').next().unwrap_or("").trim())
+                    else {
+                        continue;
+                    };
+                    if root.legal_moves().is_empty() {
+                        continue;
+                    }
+                    walker.search(&root, &[], limits(walk), |_| {});
+                    let sample = walker.visited.as_mut().expect("set above");
+                    let boards = std::mem::take(&mut sample.boards);
+                    sample.seen = 0;
+                    for board in boards {
+                        if board.in_check() || board.legal_moves().is_empty() {
+                            continue;
+                        }
+                        let score = judge.search(&board, &[], limits(o.nodes), |_| {}).score;
+                        if is_mate(score) {
+                            continue;
+                        }
+                        let white = if board.stm == Color::White { score } else { -score };
+                        if let Some(mut r) = crate::train::record(&board, white, 0.5) {
+                            r[28] = 3;
+                            out.lock().unwrap().write_all(&r).ok();
+                            done.fetch_add(1, Ordering::Relaxed);
                         }
                     }
                 }

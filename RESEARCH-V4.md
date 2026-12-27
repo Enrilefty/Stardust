@@ -141,31 +141,35 @@ Held-out error, 1024 neurons, 50 million positions an epoch, lower is better:
 - `three-warm` started from trained weights, so it is not a fair rival to the others.
 - `two-flat` ends at 0.00242, the same as `both-flat`: so far the slow network explains none of the gain without king buckets.
 
-### Lower error, no sign of more wins: the average hides the positions that matter
+### Lower error, fewer wins: networks must be judged where the search uses them
 
-400 games each at 40,000 positions a move, all with margins tuned for an older network. **The first two matches hold only 100 different games** (see the correction above), so their true margins are about ± 47 and ± 46: undecided, and being replayed. In the third, 100 of the 172 games were different: about ± 51, still a clear loss.
+Games at 40,000 positions a move, 400 different games each:
 
 | Match | Elo |
 |---|---|
-| two vs plain, same training | −31.4 ± 23.7 |
-| three vs two | 0.0 ± 23.1 |
-| two vs the network from the rented machine | −159.9 ± 38.6 (172 games) |
+| two vs plain, same training | −34.9 ± 24.6 |
+| two, outputs × 1.3, vs plain | −82.3 ± 25.4 |
+| two, outputs × 0.8, vs plain | −34.9 ± 23.5 |
+| two, outputs × 0.65, vs plain | −31.4 ± 24.3 |
+| plain, outputs × 0.8, vs plain | −5.2 ± 20.2 |
 
-The engine is not at fault: it agrees with the trainer to 0.27 centipawns on average. Error on 50,000 labelled positions (×100,000, `scripts/stages.py`):
+Two older matches hold only 100 different games: two vs the network from the rented machine, −160 ± 51, and three layers vs two, 0 ± 46.
 
-| Label (centipawns) | Share | plain | two |
+**What it is not.** Not the scale of the scores (table). Not a fault in the engine: it agrees with the trainer to 0.27 centipawns, and no evaluation inside test searches differed from a full recalculation. Not a weakness on unbalanced game positions: an earlier version of this section said so, from positions grouped by their label, which favours the more timid network. Grouped by a third network's score (600,000 positions), two layers are better in every group.
+
+**What it is.** The search asks about other positions than those in games. 4,242 positions sampled from real searches; reference: a 40,000-node search by the rented machine's network; error of tanh(score / 800) × 10,000:
+
+| Network | On game positions (×100,000) | Main search | Quiescence |
 |---|---|---|---|
-| under 20 | 70% | 106 | 86 |
-| 20 to 60 | 21% | 180 | 196 |
-| 60 to 150 | 5% | 251 | **339** |
-| 150 to 400 | 2% | 950 | **1048** |
-| over 400 | 2% | 3405 | 2541 |
+| plain | 223 | 915 | 920 |
+| two | 198 | 1132 | 1118 |
+| two-flat | 198 | 1117 | 1102 |
+| rented machine (also the reference, which flatters it) | | 782 | 782 |
 
-Hidden layers learned to recognise dead draws and won games. Where one side is somewhat better they are worse, and those are the positions a game turns on. Grouping by label favours the network that is less cautious, so part of this gap may be the scale of the scores and not knowledge. **Replayed from varied openings (400 different games each):** two vs plain −34.9 ± 24.6, so the loss is real. With its outputs × 1.3, −82.3 ± 25.4: larger scores make it worse, the opposite of what test 1 below expected. Smaller scales are being played next, for both networks.
+Hidden layers win by 11% on game positions and lose by 20 to 24% inside the search. With plain's own search as reference the order is the same; with two's own search as reference, two is slightly ahead of plain. The likely reason is the training data: `stardust convert` drops every position in check or whose best move is a capture, and strong players rarely leave pieces hanging. A search looks at such positions all the time, and a more flexible network can go further wrong where it was never trained. The test below checks that explanation.
 
-Two tests separate the causes:
+**The remedy being tested.** `stardust gen-visited` searches from game positions, samples what the network was asked about, and scores each sample with a deeper search by our own engine (`kaggle/visited.ipynb`). In the first samples the median score is 182 centipawns from level. These positions become part of the training mixture, and **error inside the search (`scripts/visited_error.py`) joins held-out error as a test for every shape**, before games.
 
-1. **Scale.** The two-layer scores are smaller on typical positions (median 36 against 51 centipawns), and the margins were tuned for the larger ones. The same network with its outputs × 1.3 plays plain.
-2. **Training.** `--unlevel 4` gives positions 60 or more centipawns from level five times the weight. `plain`, `two` and `two-flat` are trained that way (`stardust-shapes-4`).
+A second test was already running when this was found: `--unlevel 4` gives game positions 60 or more centipawns from level five times the weight (`stardust-shapes-4`).
 
 **No architecture will be chosen by average error alone.** Every candidate also plays.

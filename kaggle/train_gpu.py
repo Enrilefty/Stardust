@@ -106,6 +106,8 @@ def decode(rec, kings, rows):
     score = b[:, 26] | (b[:, 27] << 8)
     score = (score - 65536 * (score >= 32768)).float() / SCALE  # signed 16-bit
     result = b[:, 28].float() / 2
+    # 3: no game behind the position (`gen-visited`). The score stands in for its result.
+    result = torch.where(b[:, 28] == 3, torch.sigmoid(score), result)
     return own_b, opp_b, own, opp, bucket, score, result
 
 
