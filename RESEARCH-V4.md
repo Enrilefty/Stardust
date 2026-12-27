@@ -95,7 +95,9 @@ The new margin is `k × (10 + error × (1.2 + 0.17 × depth))`, behind weights t
 
 The measurement is right, and the conclusion drawn from it was not. It took the same share of mistakes, 2%, at every depth, but a wrong cut with ten plies left throws away much more than one with two plies left, and our present rule is wrong in only 0.1 to 0.7% of its cuts. The growth with depth in everyone's margins is the price of a mistake, not the size of the error. The next form keeps it and lets the expected error **scale** the whole margin.
 
-**That form lost too, but the test was not clean.** 400 games each at 40,000 positions a move: margin × (error / 45)^0.5 scored −24.4 ± 16.1, and with power 1 −38.4 ± 20.3. The usual (median) expected error is 36, not 45, so on a typical position the margins were also 12 to 22% smaller (at 2 to 7 plies). The games cannot say which of the two lost. Replayed with the typical size matched (400 new games each), the loss was gone: +3.5 ± 20.7 with power 0.5 and +10.4 ± 15.6 with power 1. So the smaller margins lost, not the scaling. Whether the scaling gains is still undecided; power 1 gets 1,000 fresh games next. A third setting, meant to reach deeper, rounded to the same reach of 7 plies and repeated the first one's games, so it is not counted. For quiet moves, a second match gave +6.9 ± 19.3: still undecided.
+> **Correction, 27 December.** Every match in this file played at 40,000 positions a move used the built-in book of 50 openings. With fixed positions per move an opening always gives the same game, so each of those matches holds at most 100 different games and the rest are copies. The true error margins are 1.7 times (300 games) to 2 times (400 games) those printed. That leaves −49 ± 45 and −52.5 ± 41 for the deeper margins, and **no result** for the others: −24 ± 32, −38 ± 41, +3.5 ± 41, +10.4 ± 31, +6.9 ± 39. A 1,000-game "confirmation" of +10.4 was the same 100 games again. The matches that matter are being replayed from 1,000 varied openings, and the tool now refuses to repeat games. Kaggle matches already use the varied openings.
+
+**That form lost too, but the test was not clean.** 400 games each at 40,000 positions a move: margin × (error / 45)^0.5 scored −24.4 ± 16.1, and with power 1 −38.4 ± 20.3. The usual (median) expected error is 36, not 45, so on a typical position the margins were also 12 to 22% smaller (at 2 to 7 plies). The games cannot say which of the two lost. Replayed with the typical size matched (400 new games each), the loss was gone: +3.5 ± 20.7 with power 0.5 and +10.4 ± 15.6 with power 1. So the smaller margins lost, not the scaling. Whether the scaling gains is still undecided. A third setting, meant to reach deeper, rounded to the same reach of 7 plies and repeated the first one's games, so it is not counted. For quiet moves, a second match gave +6.9 ± 19.3: still undecided.
 
 ## Language
 
@@ -133,15 +135,15 @@ Held-out error, 1024 neurons, 50 million positions an epoch, lower is better:
 | both | 0.00289 | 0.00255 | 0.00246 | |
 | both-flat | 0.00282 | 0.00253 | 0.00243 | |
 
-- **Hidden layers cut the average error by 14%, but that did not win games** (see below).
+- **Hidden layers cut the average error by 14%, but no gain in games has been shown** (see below).
 - **The first, slow version of the slow network adds little so far**: 0.00246 against 0.00249 at the same epoch, one run each. It is also the version that was too slow in the engine.
 - **Without king buckets the error is no worse, here slightly better.** `two-flat` will show whether the slow network is the reason. Buckets split the data, so they may gain more from a long training than this comparison shows.
 - `three-warm` started from trained weights, so it is not a fair rival to the others.
 - `two-flat` ends at 0.00242, the same as `both-flat`: so far the slow network explains none of the gain without king buckets.
 
-### Lower error, fewer wins: the average hides the positions that matter
+### Lower error, no sign of more wins: the average hides the positions that matter
 
-400 games each at 40,000 positions a move, all with margins tuned for an older network:
+400 games each at 40,000 positions a move, all with margins tuned for an older network. **The first two matches hold only 100 different games** (see the correction above), so their true margins are about ± 47 and ± 46: undecided, and being replayed. In the third, 100 of the 172 games were different: about ± 51, still a clear loss.
 
 | Match | Elo |
 |---|---|
