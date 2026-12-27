@@ -80,11 +80,11 @@ impl Pruning {
 
     /// How many plies to reduce a late move, before limiting to the depth.
     pub fn reduction(&self, c: &Context) -> i32 {
-        self.reduce(c, 0.0)
+        self.reduce(c, 0.0).0
     }
 
-    /// The same with `more` plies added before rounding down.
-    pub fn reduce(&self, c: &Context, more: f32) -> i32 {
+    /// The same with `more` plies added before rounding down, and what rounding left over.
+    pub fn reduce(&self, c: &Context, more: f32) -> (i32, f32) {
         let w = &self.0;
         let when = |b: bool, i: usize| if b { 0.2 * w[i] } else { 0.0 };
         let change = 0.15 * w[0]
@@ -100,7 +100,8 @@ impl Pruning {
             + when(c.tt_capture, 10)
             + when(!c.quiet, 11)
             + when(!c.tt_move, 12);
-        (c.baseline() + change + more) as i32
+        let plies = (c.baseline() + change + more).max(0.0);
+        (plies as i32, plies.fract())
     }
 
     /// Quiet moves after this many are skipped.

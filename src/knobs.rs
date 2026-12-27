@@ -83,6 +83,12 @@ knobs! {
     lmrbase = 0.0,
     lmrhist = 0.0,
     lmrcut = 0.0,
+    /// Credit for a quiet move from the change in static score it made: history points for each
+    /// centipawn, and the change that counts as nothing (moving at all is worth something).
+    gain = 0.0,
+    gainzero = 0.0,
+    /// The part of a ply lost in rounding a reduction is carried down the line (0: forgotten).
+    carry = 0.0,
     /// A quiet remembered move that refutes the position from the table gets its history reward.
     ttcredit = 0.0,
 }

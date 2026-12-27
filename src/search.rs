@@ -203,6 +203,8 @@ pub struct Searcher {
     evals: [i32; MAX_PLY + 2],
     /// The late-move reduction each node was searched with (0 if none).
     reductions: [i32; MAX_PLY + 2],
+    /// The part of a ply by which the line to each node is still owed a reduction.
+    owed: [f32; MAX_PLY + 2],
     acc: Vec<Accumulator>,
     refresh: RefreshCache,
     /// Boards on the current line, and which of them have an accumulator.
@@ -319,6 +321,7 @@ impl Searcher {
             null_from: 0,
             evals: [0; MAX_PLY + 2],
             reductions: [0; MAX_PLY + 2],
+            owed: [0.0; MAX_PLY + 2],
             acc: vec![Accumulator::default(); MAX_PLY + 2],
             refresh: RefreshCache::default(),
             line: vec![Board::startpos(); MAX_PLY + 2],
@@ -606,6 +609,7 @@ impl Searcher {
         self.killers = [[Move::NONE; 2]; MAX_PLY + 2];
         self.near_root.fill(0);
         self.excluded = [Move::NONE; MAX_PLY + 2];
+        self.owed = [0.0; MAX_PLY + 2];
         self.keys = history.to_vec();
         self.keys.push(board.hash);
         let owner = self.evaluator.network().map_or(0, |n| n as *const _ as usize);
@@ -1029,6 +1033,18 @@ impl Searcher {
         };
         self.evals[ply] = if in_check { -INF } else { eval.score };
         let improving = !in_check && ply >= 2 && eval.score > self.evals[ply - 2];
+        // A quiet move that improved its side's score earns credit at once, and one that
+        // hurt it a penalty, whatever the search below goes on to say.
+        if k.gain > 0.0 && ply > 0 && !in_check && excluded.is_none() && self.evals[ply - 1] != -INF
+        {
+            let m = self.quieted[ply - 1];
+            if !m.is_none() && self.places[ply - 1] != NO_PLACE {
+                let gain = -(eval.score + self.evals[ply - 1]) as f32 - k.gainzero;
+                let bonus = ((gain * k.gain) as i32).clamp(-600, 600);
+                let h = &mut self.history[1 - board.stm.idx()][m.from().idx()][m.to().idx()];
+                *h += bonus - *h * bonus.abs() / HISTORY_MAX;
+            }
+        }
         // Hindsight: the parent reduced this node, and the static scores now say
         // whether that move turned out better or worse for it than expected.
         let reduced = self.reductions[ply];
@@ -1468,6 +1484,7 @@ impl Searcher {
             self.places[ply] = Self::place(board, m);
             self.quieted[ply] = if quiet { m } else { Move::NONE };
             self.enter(&next, ply);
+            self.owed[ply + 1] = self.owed[ply];
             let mut new_depth = depth - 1 + extension;
             if k.raised > 0.0 && !best_move.is_none() && (3..=12).contains(&depth) && index > 0 {
                 new_depth = (new_depth - k.raised as i32).max(1);
@@ -1514,8 +1531,12 @@ impl Searcher {
                     if k.corr > 0.0 && !in_check {
                         more -= k.corr * self.correction_value(board, ply).abs() as f32 / 100.0;
                     }
-                    r = (self.pruning.reduce(&ctx, more) + dead_late as i32 + dead_reduce)
-                        .clamp(0, (new_depth - 1).max(0));
+                    if k.carry > 0.0 {
+                        more += self.owed[ply];
+                    }
+                    let (whole, left) = self.pruning.reduce(&ctx, more);
+                    r = (whole + dead_late as i32 + dead_reduce).clamp(0, (new_depth - 1).max(0));
+                    self.owed[ply + 1] = k.carry * left;
                     if explore {
                         r = 0;
                     }
@@ -1524,6 +1545,7 @@ impl Searcher {
                 s = -self.negamax(&next, -alpha - 1, -alpha, new_depth - r, ply + 1, true);
                 self.reductions[ply + 1] = 0;
                 if s > alpha && r > 0 {
+                    self.owed[ply + 1] = self.owed[ply];
                     if k.deeper > 0.0 && s > best + k.deeper as i32 {
                         new_depth += 1;
                     } else if k.shallower > 0.0 && s < best + k.shallower as i32 {
