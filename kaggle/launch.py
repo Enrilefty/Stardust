@@ -152,11 +152,11 @@ elif what == "nova":
 elif what == "shapes":
     # shapes N [SHAPE...]: train network shapes on the same positions and compare their loss (GPU).
     r = int(sys.argv[2]) if len(sys.argv) > 2 else 1
-    check_quota(8)
+    check_quota(1 + 0.6 * (len(sys.argv[3:]) or 6))  # two at a time, 1.2 h each at most, after the data
     push(f"stardust-shapes-{r}", f"stardust-shapes-{r}",
          notebook("shapes.ipynb", {"SHAPES": sys.argv[3:]} if len(sys.argv) > 3 else {}), gpu=True,
          # NAME+visited trains NAME with a tenth of its positions from inside the search.
-         kernels=mine("stardust-visited-") if any(x.endswith("+visited") for x in sys.argv[3:]) else ())
+         kernels=[k for k in mine("stardust-visited-") if "COMPLETE" in kaggle("kernels", "status", k)] if any(x.endswith("+visited") for x in sys.argv[3:]) else ())
 elif what == "visited":
     for seed in sys.argv[2:]:
         push(f"stardust-visited-{seed}", f"stardust-visited-{seed}",
