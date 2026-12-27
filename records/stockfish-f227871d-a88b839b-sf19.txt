@@ -1,0 +1,8 @@
+f227871d vs sf_19 full strength at 180+1.8: +0 =6 -14 (White +0 =5 -5, Black +0 =1 -9)
+  endings: {'draw by repetition': 6, 'loss by adjudication': 14}
+  stardust: median depth 28, median nps 392312
+  stockfish-linux-x86-64-universal: median depth 25, median nps 406188
+a88b839b vs sf_19 full strength at 180+1.8: +0 =9 -11 (White +0 =6 -4, Black +0 =3 -7)
+  endings: {'loss by adjudication': 11, 'draw by repetition': 4, 'draw by material': 4, 'draw by stalemate': 1}
+  stardust: median depth 29, median nps 625709
+  stockfish-linux-x86-64-universal: median depth 26.0, median nps 379540

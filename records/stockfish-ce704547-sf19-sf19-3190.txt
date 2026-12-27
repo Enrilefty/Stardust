@@ -1,0 +1,10 @@
+ce704547 vs sf_19 full strength at 20+0.2: +0 =3 -17 (White +0 =3 -7, Black +0 =0 -10)
+  endings: {'loss by adjudication': 15, 'draw by repetition': 2, 'draw by material': 1, 'loss by checkmate': 2}
+  stardust: median depth 15.0, median nps 655414
+  stockfish-linux-x86-64-universal: median depth 17, median nps 377556
+  stockfish-linux-x86-64-universalstockfish-linux-x86-64-universal: median depth 16, median nps 593488
+  : median depth 15, median nps 283540
+ce704547 vs sf_19 3190 at 20+0.2: +9 =6 -5 (White +5 =3 -2, Black +4 =3 -3)
+  endings: {'win by checkmate': 1, 'draw by repetition': 5, 'loss by adjudication': 5, 'win by adjudication': 8, 'draw by fifty': 1}
+  stardust: median depth 16.0, median nps 695565
+  stockfish-linux-x86-64-universal: median depth 13.0, median nps 420167

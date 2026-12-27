@@ -1,0 +1,12 @@
+0790b889 vs sf_19 full strength at 20+0.2: +0 =12 -38 (White +0 =10 -15, Black +0 =2 -23)
+  endings: {'loss by adjudication': 33, 'draw by repetition': 11, 'loss by checkmate': 5, 'draw by material': 1}
+  stardust: median depth 16.0, median nps 460214
+  stockfish-linux-x86-64-universal: median depth 17.0, median nps 420516
+  starduststardust: median depth 16, median nps 320853
+  : median depth 17.5, median nps 442998
+  starduststockfish-linux-x86-64-universal: median depth 17.5, median nps 362866
+0790b889 vs sf_19 3190 at 20+0.2: +24 =21 -5 (White +14 =11 -0, Black +10 =10 -5)
+  endings: {'win by adjudication': 18, 'draw by material': 4, 'win by checkmate': 6, 'draw by fifty': 5, 'draw by repetition': 9, 'draw by stalemate': 1, 'loss by checkmate': 1, 'draw by move limit': 2, 'loss by adjudication': 4}
+  stardust: median depth 16.0, median nps 513740
+  stockfish-linux-x86-64-universal: median depth 14, median nps 512968
+  stockfish-linux-x86-64-universalstockfish-linux-x86-64-universal: median depth 13, median nps 478479
