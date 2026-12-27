@@ -150,6 +150,7 @@ pub struct Searcher {
     /// The larger tree of 2.0.0, without the rules added on 2026-12-27. StarWanderer always has
     /// it: those rules are hand-written pruning, which that engine does without.
     pub careful: bool,
+    pub tries: crate::tries::Tries,
     /// How a dead verdict is used: 0 searches the node shallower; 1 does too,
     /// but at most once on any path from the root; 2 keeps the node's depth and
     /// reduces its late moves one ply more instead; 4 searches it shallower and
@@ -280,6 +281,7 @@ impl Searcher {
             pruning: Pruning::builtin(),
             worth: None,
             careful: false,
+            tries: Default::default(),
             worth_mode: 0,
             worth_random: 400,
             worth_path: [false; MAX_PLY + 2],
@@ -417,6 +419,7 @@ impl Searcher {
                 h.worth = self.worth.clone();
                 h.worth_mode = self.worth_mode;
                 h.careful = self.careful;
+                h.tries = self.tries;
                 h.worth_random = self.worth_random;
                 h.worth_prune_depth = self.worth_prune_depth;
                 h.pruning = self.pruning;
@@ -954,6 +957,7 @@ impl Searcher {
         self.pv[ply].clear();
         let in_check = board.in_check();
         let careful = self.careful || self.worth_mode == 6;
+        let t = self.tries;
         if in_check && careful {
             depth += 1;
         }
@@ -999,7 +1003,14 @@ impl Searcher {
                 Bound::Upper => s <= alpha,
                 Bound::None => false,
             };
-            if !pv_node && usable && e.depth as i32 >= depth && board.halfmove < 90 {
+            let fits = t.fit == 0.0 || depth as f32 >= t.fit || cut_node == (s >= beta);
+            let beyond = if s >= beta { s - beta } else { alpha - s };
+            let deep = e.depth as i32 >= depth
+                || t.short > 0.0
+                    && e.depth as i32 == depth - 1
+                    && beyond >= t.short as i32
+                    && !is_mate(s);
+            if !pv_node && usable && fits && deep && board.halfmove < 90 {
                 return s;
             }
         }
@@ -1194,11 +1205,20 @@ impl Searcher {
             }
         }
 
+        if t.stale > 0.0
+            && cut_node
+            && depth >= 8
+            && excluded.is_none()
+            && entry.is_some_and(|e| !e.mv.is_none() && e.depth as f32 + t.stale <= depth as f32)
+        {
+            depth -= 1;
+        }
         // The shallow rules' margins, cut to 0.6 of what they were.
         let bold = |margin: i32| if careful { margin } else { (margin as f32 * 0.6) as i32 };
         if !pv_node && !in_check && !is_mate(beta) && excluded.is_none() {
             // Margins widen with uncertainty: prune only when the score is trustworthy.
-            let margin = bold(self.pruning.winning(depth - improving as i32, eval.uncertainty));
+            let rising = improving && (t.hang == 0.0 || !hanging(board));
+            let margin = bold(self.pruning.winning(depth - rising as i32, eval.uncertainty));
             if self.pruning.reaches(depth, 0) && eval.score - margin >= beta {
                 return eval.score;
             }
@@ -1210,10 +1230,20 @@ impl Searcher {
                     return s;
                 }
             }
+            if t.raz > 0.0
+                && ((alpha - eval.score) as f32) > SCALE * (t.raz + t.razq * (depth * depth) as f32)
+            {
+                return self.quiesce(board, alpha, beta, ply);
+            }
+            let hopeless = t.nohope > 0.0
+                && entry.is_some_and(|e| {
+                    e.bound == Bound::Upper && from_tt(e.score as i32, ply) < beta
+                });
             let last_was_null = ply > 0 && self.killers[ply][0] == NULL_MARK;
             if depth >= 3
                 && eval.score >= beta
                 && !last_was_null
+                && !hopeless
                 && ply > 0
                 && board.has_pieces(board.stm)
             {
@@ -1233,6 +1263,9 @@ impl Searcher {
                 }
                 if s >= beta {
                     return if is_mate(s) { beta } else { s };
+                }
+                if t.near > 0.0 && s >= beta - (SCALE * t.near) as i32 {
+                    depth -= 1;
                 }
             }
         }
@@ -1264,7 +1297,20 @@ impl Searcher {
                 self.enter(&next, ply);
                 let mut s = -self.quiesce(&next, -probcut, -probcut + 1, ply + 1);
                 if s >= probcut {
-                    s = -self.negamax(&next, -probcut, -probcut + 1, depth - 4, ply + 1, !cut_node);
+                    let less = if t.ada > 0.0 {
+                        (((s - probcut) as f32 / (SCALE * t.ada)) as i32)
+                            .clamp(0, (depth - 5).max(0))
+                    } else {
+                        0
+                    };
+                    s = -self.negamax(
+                        &next,
+                        -probcut,
+                        -probcut + 1,
+                        depth - 4 - less,
+                        ply + 1,
+                        !cut_node,
+                    );
                 }
                 self.keys.pop();
                 if self.aborted {
@@ -1408,6 +1454,9 @@ impl Searcher {
                     } else if target >= beta {
                         return target;
                     } else if !careful && rest >= beta && !is_mate(rest) {
+                        if t.teach > 0.0 && !in_check && rest > static_score {
+                            self.correct(board, ply, rest - static_score, (depth - 1) / 2);
+                        }
                         return rest;
                     } else if s >= beta {
                         extension = if careful { -1 } else { -2 };
@@ -1422,7 +1471,20 @@ impl Searcher {
             }
             self.places[ply] = Self::place(board, m);
             self.enter(&next, ply);
-            let new_depth = depth - 1 + extension;
+            let mut new_depth = depth - 1 + extension;
+            if t.first > 0.0
+                && cut_node
+                && tt_move.is_none()
+                && index < 2
+                && depth >= 3
+                && !in_check
+            {
+                new_depth = (new_depth - t.first as i32).max(1);
+            }
+            let low = t.low > 0.0
+                && entry.is_some_and(|e| {
+                    e.bound != Bound::Lower && from_tt(e.score as i32, ply) <= original_alpha
+                });
             let mut s;
             if index == 0 {
                 s = -self.negamax(&next, -beta, -alpha, new_depth, ply + 1, !pv_node && !cut_node);
@@ -1447,7 +1509,10 @@ impl Searcher {
                         margin: eval.score - alpha,
                         uncertainty: eval.uncertainty,
                     };
-                    r = (self.pruning.reduction(&ctx) + dead_late as i32 + dead_reduce)
+                    r = (self.pruning.reduction(&ctx)
+                        + if low { t.low as i32 } else { 0 }
+                        + dead_late as i32
+                        + dead_reduce)
                         .clamp(0, (new_depth - 1).max(0));
                     if explore {
                         r = 0;
@@ -1660,6 +1725,12 @@ impl Searcher {
                 }
                 // The picker already knows which captures lose material.
                 let limit = self.pruning.capture_limit();
+                if self.tries.need > 0.0 && m != tt_move && m.promotion().is_none() {
+                    let missing = ((alpha - ahead) as f32 / SCALE) as i32;
+                    if missing > 0 && !board.see_ge(m, missing) {
+                        continue;
+                    }
+                }
                 if limit == 0 && m != tt_move {
                     if picker.losing {
                         break; // and so are the rest
@@ -1714,6 +1785,11 @@ fn filled<T: Clone>(n: usize, value: T) -> Vec<T> {
     let mut v = crate::tt::roomy(n);
     v.resize(n, value);
     v
+}
+
+/// Whether a pawn attacks a piece of the side to move, or a minor piece its rook or queen.
+fn hanging(board: &Board) -> bool {
+    board.loses_something()
 }
 
 fn pawn_slot(board: &Board) -> usize {

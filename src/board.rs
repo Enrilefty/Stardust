@@ -531,6 +531,17 @@ impl Board {
         (n | b).count_ones() <= 1 || (n == 0 && (b & DARK == 0 || b & !DARK == 0))
     }
 
+    /// Whether a pawn attacks a piece of the side to move, or a minor piece its rook or queen.
+    pub fn loses_something(&self) -> bool {
+        let (us, them, occ) = (self.color(self.stm), self.color(!self.stm), self.occ());
+        let minors = self.pieces[1] | self.pieces[2];
+        let heavy = self.pieces[3] | self.pieces[4];
+        Squares(us & (minors | heavy)).any(|sq| {
+            let by = self.attackers_to(sq, occ) & them;
+            by & self.pieces[0] != 0 || heavy & sq.bb() != 0 && by & minors != 0
+        })
+    }
+
     /// Does the exchange started by `m` win at least `threshold` centipawns?
     pub fn see_ge(&self, m: Move, threshold: i32) -> bool {
         const VALUE: [i32; 6] = [100, 320, 330, 500, 950, 20_000];
