@@ -1,6 +1,6 @@
 # Network experiments
 
-Every network shape and training idea tried for version 4, what came out, and why we think so. Failures stay in: they decide where the next money goes, and the paper will need them. Details and method are in [RESEARCH-V4.md](https://github.com/farilyaz/Stardust/blob/v4/RESEARCH-V4.md) on branch `v4`; search experiments are in [AGENTS.md](AGENTS.md) and [BRANCHES.md](BRANCHES.md); money is in [SPENDING.md](SPENDING.md).
+Every network shape and training idea we have tried, what came out, and why we think so: version 4 first, everything before it in section 7. Failures stay in: they decide where the next money goes, and the paper will need them. Details and method are in [RESEARCH-V4.md](https://github.com/farilyaz/Stardust/blob/v4/RESEARCH-V4.md) on branch `v4`; search experiments are in [AGENTS.md](AGENTS.md) and [BRANCHES.md](BRANCHES.md); money is in [SPENDING.md](SPENDING.md).
 
 **How to read it.** "Error" is the held-out loss on game positions no network trained on; lower is better. Errors are only comparable within one table, because the test positions differ. Margins are 95%. Games at a fixed number of positions a move ignore speed, so a slow network does better in them than on a clock. A shape marked *paused* lost under the conditions given; it was not trained long enough to say what it could become.
 
@@ -13,8 +13,8 @@ Every network shape and training idea tried for version 4, what came out, and wh
 | 1,024 neurons, ordinary weights, 27 hidden layers | paused | 0.55 times Stockfish's speed: the hidden layers were the cost, not the width |
 | Fitting the 3-bit step sizes | dropped | no lower error, −30 ± 23 Elo |
 | Stretching the 10,240 network's scores to v3's scale | dropped | clearly worse |
-| Training on positions from inside searches | **kept** | +44 ± 26 Elo |
-| Two small hidden layers (compact) | **in training** | 1.3 to 1.6 times Stockfish's speed |
+| Training on positions from inside searches | **kept** | +44 ± 26 Elo in one shape, +15 ± 26 in another |
+| Two small hidden layers (compact) | **in training** | 1.3 to 1.6 times Stockfish's speed, but lost to a plain network after equal short training |
 
 ## 1. The 10,240-neuron network
 
@@ -79,6 +79,27 @@ The change was taken back. The stuck steps are real, but they are not what made 
 
 Worse on calm positions, better where the search uses it, and stronger. **Error on game positions alone cannot choose a network.** Two cautions: v3's network scored both the added positions and the judge's searches, which flatters the error inside the search (the Elo does not depend on it); and the mixture saw 10% more positions. The games were short.
 
+### Do hidden layers win once they have such positions? Not yet
+
+Four networks, 160 million game positions each, with and without the extra 10%. 400 games a match at 15,000 positions a move:
+
+| Network | Error inside the search, main / quiescence |
+|---|---:|
+| compact, 1,024 → 16 → 32 | 1194 / 1115 |
+| compact, with search positions | 723 / 645 |
+| plain, 1,024, no hidden layers | 1024 / 1002 |
+| plain, with search positions | 706 / 691 |
+
+| Match | Elo |
+|---|---:|
+| compact with search positions against compact without | +14.8 ± 26.0 |
+| compact against plain | −13.9 ± 27.3 |
+| **both with search positions: compact against plain** | **−43.7 ± 27.0** |
+
+- The extra positions cut both networks' error inside the search by 30 to 40%. For the compact network the gain in games is not proven.
+- **With equal training and equal positions a move, the plain network won, and it is also faster.** So search positions seem to help the plain network at least as much, though it was not played against its own version without them.
+- This is a short training. Hidden layers may need longer; the long runs of section 6 test that. Until they win, the plain network with search positions is a serious candidate.
+
 ## 4. Speed against Stockfish 19 on Intel
 
 Both engines built for the same i5-14600KF, one thread, 48 positions from inside searches, 200,000 positions each, while a training used the card and part of the processor. Two runs of the same v3 network differed by 6%.
@@ -126,9 +147,65 @@ Side by side on one RTX 4090 for equal time, about 25 hours in all and at most $
 2. 1,024 → 32 → 32, with products across the sides
 3. 704 → 16 → 32 (704 rather than 700, because processors work in blocks of 32 or 64 neurons)
 
-A smaller test runs beside them: 1,024 → 16 → 32 against a plain network with the same short training, each with and without positions from inside searches. It asks whether section 3 holds for this shape, and whether hidden layers then win games.
-
 **What decides:** games against v3's network, first at equal positions, then at 60 s + 0.6 s. A lower error is not success.
+
+## 7. Everything before version 4
+
+Elo at 60 s + 0.6 s against the version of that day unless said otherwise. **A range that includes zero shows no gain.** The commits, benches and game counts are in [AGENTS.md](AGENTS.md); [BRANCHES.md](BRANCHES.md) lists all branches.
+
+### Networks and training
+
+| Experiment | Result | Kept? |
+|---|---|---|
+| A network instead of a hand-written evaluation | +395 ± 67 | yes |
+| 512 neurons instead of 256 | +42 ± 21, then +24 ± 22 | yes |
+| 8 king buckets, 85 million own positions | +56 ± 19. The first try, on 43 million, had overfitted after one pass | yes |
+| 1,024 neurons instead of 512 | −70 ± 32, then −29 ± 27 in fast games after more training | yes, later, for long games |
+| **Leela's data, round 1**, 3 hours | **+106.9 ± 28.0** | yes |
+| Round 2 | +19.3 ± 10.5 over round 1 | yes |
+| Round 3 | +17.3 ± 9.8 | yes, the network of 2.0.0 |
+| Round 3 with hard examples weighted up | higher error, 0.00267 against 0.00256 | no |
+| Round 4 | +5.8 ± 10.1 | no |
+| Basic: 10.8 paid hours, 2.0 billion positions | +7.1 ± 11.8 | used as "v3" in this file |
+| Threat inputs | 8% lower error, −11.6 ± 9.5 at 14% slower | no; to be tried again with hidden layers |
+| Removing the least important neurons, to 896 and 768 | −23.0 ± 12.9 and −8.9 ± 9.9 | no |
+| Learning during the game | −2.4 ± 9.4 | no |
+
+### Hidden layers and other architectures
+
+| Experiment | Result | What we think happened |
+|---|---|---|
+| **Nova**: two hidden layers, 920 million positions | won 24, drew 34, lost 16 against 1.0; 0, 5, 15 against full Stockfish | Set aside when the plain network gained from Leela's data, without a fair comparison. Its first layer was copied, which left 98.8% of its products at zero |
+| **Doubletake**: a quick look everywhere, a deeper look where unsure | −20.0 ± 12.1 against Basic | About 27% slower. An early +33 came from repeated games |
+| **Mentor**: a transformer asked at a few positions | −45.5 ± 17.8 against Basic | The lowest error of the three, and the weakest engine |
+| **Tide and Wave**: a second, slow network that sees only pawns and kings | lowest held-out error (0.00239), among the highest inside the search | Not played; never earned its cost |
+| Two hidden layers, 1,024, against plain, same training | −34.9 ± 24.6 at 40,000 positions a move | Judged badly inside the search (section 3) |
+| The same with scores stretched or shrunk | −31 to −82 | Scale is not the cause |
+| Two hidden layers, 512 | −60.5 ± 25.4 | |
+| Three hidden layers against two | 0 ± 46 | |
+
+### The learned move pruner (StarWanderer)
+
+A second network that decided which moves deserve a search. **Concluded in December 2026: it never beat the hand-written rules.**
+
+| Version | Result |
+|---|---|
+| A ranker of moves from hand-made features | −149 and −130; reductions only, −72 ± 29 |
+| Verdicts on whole positions, 1 million labels | −45 ± 23 in fast games; no better than random cuts in depth checks |
+| The model on top of the rules, rounds 6 and 7 | −46 ± 66 and −93 ± 68 |
+| The model instead of the rules | weaker than Stardust; no decisive long match was played |
+
+### Search
+
+The gains: learned pruning settings (+43 ± 20, +91 ± 20 and about +25 in fast games), better use of the clock (+16.3 ± 9.4), and refitting margins to each new network (+14.6 ± 9.5, then +14.3 ± 12.1). About 30 other rules were played in long games and none held up; each is in [BRANCHES.md](BRANCHES.md). Smaller trees lost every time (`trim-1` −15.3 ± 11.8, `trim-2` −17.6 ± 11.4, `cutoff-count` −20.0 ± 12.2, `blend` −22.7 ± 12.8). A best-first tree with our search at its leaves lost by 200 to 262.
+
+### Speed and language
+
+All the speedups of 25 December: +54.0 ± 18.7. The engine ported to Blood: +3.5 ± 27.7 in fast games, a comparison only. C was 16 to 20% faster than Rust at move generation, a few percent of the engine's time, so Rust stays.
+
+### Against Stockfish
+
+Version 1.0.0 scored +134 ± 59 against Stockfish limited to 3190. Against full strength, Basic's predecessor scored 0 wins, 18 draws and 32 losses in 50 games at 20 s + 0.2 s, while searching about twice as many positions a second. Speed alone does not close that gap.
 
 ## What we have learned
 
