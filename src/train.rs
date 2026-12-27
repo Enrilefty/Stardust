@@ -664,3 +664,84 @@ mod tests {
         assert!((got - want).abs() < 1e-6, "{got} != {want}");
     }
 }
+
+/// Test only: which parts of a network carry its accuracy.
+#[allow(static_mut_refs)]
+pub fn ablate(net: &str, data: &str, count: usize) -> Result<(), String> {
+    use crate::nnue::*;
+    let net = Network::load(net)?;
+    let bytes = std::fs::read(data).map_err(|e| e.to_string())?;
+    let mut set = Vec::new();
+    for r in bytes.chunks_exact(32).take(count) {
+        let p = read_record(r);
+        if let Some(b) = board_of(&p) { let a = net.refresh(&b); set.push((p, b, a)); }
+    }
+    let part = |x: f32, p: &Position| (sigmoid(x) - sigmoid(p.score)).powi(2) as f64;
+    let n = set.len() as f64;
+    let run = || set.iter().map(|(p, b, a)| part(net.evaluate(a, b).score as f32 / 400.0, p)).sum::<f64>() / n;
+    let base = run();
+    println!("positions {} loss {base:.6}", set.len());
+    for round in 0..3 {
+        let t = std::time::Instant::now();
+        let mut s = 0i64;
+        for _ in 0..10 { for (_, b, a) in &set[..2000] { s += std::hint::black_box(net.evaluate(a, b).score) as i64; } }
+        let both = t.elapsed().as_nanos() as f64 / 20000.0;
+        let t = std::time::Instant::now();
+        for _ in 0..10 { for (_, b, a) in &set[..2000] { s += std::hint::black_box(net.score(a, b)) as i64; } }
+        println!("round {round}: both outputs {both:.0} ns, score alone {:.0} ns ({})", t.elapsed().as_nanos() as f64 / 20000.0, s & 1);
+    }
+    if std::env::args().any(|a| a == "plain") {
+        let h = 1024;
+        let mut out = vec![0f32; h];
+        let (mut up, mut act) = (vec![0f64; h], vec![0u64; h]);
+        let mut all = Vec::with_capacity(set.len());
+        for (p, b, a) in &set {
+            net.parts(a, b, &mut out);
+            let x = net.score(a, b) as f32;
+            let l = part(x / 400.0, p);
+            for k in 0..h { up[k] += part((x - out[k]) / 400.0, p) - l; act[k] += (out[k].abs() > 0.5) as u64; }
+            all.push((x, out.clone()));
+        }
+        let mut order: Vec<usize> = (0..h).collect();
+        order.sort_by(|&a, &b| up[a].total_cmp(&up[b]));
+        println!("never matter (<0.5cp): {}", act.iter().filter(|&&a| a == 0).count());
+        println!("removal that does not raise loss: {}", up.iter().filter(|&&u| u <= 0.0).count());
+        for k in [64, 128, 256, 512, 768] {
+            let l: f64 = set.iter().zip(&all).map(|((p, _, _), (x, o))| part((x - order[..k].iter().map(|&i| o[i]).sum::<f32>()) / 400.0, p)).sum::<f64>() / n;
+            println!("drop weakest {k}: loss {l:.6} ({:+.1}%)", 100.0 * (l / base - 1.0));
+        }
+        return Ok(());
+    }
+    unsafe {
+        REC = true; run(); REC = false;
+        for b in 0..16 { let c = SEEN[b].max(1) as f64; for k in 0..32 {
+            DM[b][k] /= c; ZM[b][k] /= c; DS[b][k] = (DS[b][k] / c - DM[b][k] * DM[b][k]).max(0.0).sqrt(); ZS[b][k] = (ZS[b][k] / c - ZM[b][k] * ZM[b][k]).max(0.0).sqrt(); } }
+        println!("bucket shares {:?}", SEEN.iter().map(|s| (*s as f64 / n * 1000.0) as u32).collect::<Vec<_>>());
+        let still = |s: &[[f64; 32]; 16], r: std::ops::Range<usize>| (0..16).filter(|&b| SEEN[b] > 100).map(|b| r.clone().filter(|&k| s[b][k] < 1e-3).count()).collect::<Vec<_>>();
+        println!("L2 neurons that never move, by bucket {:?}", still(&DS, 0..16));
+        println!("L3 neurons that never move, by bucket {:?}", still(&ZS, 0..32));
+        for b in 0..16 { if SEEN[b] > 100 {
+            let c = |k: usize| if DS[b][k] >= 1e-3 { '~' } else if DM[b][k] < 0.01 { '0' } else if DM[b][k] > 0.99 { '1' } else { '?' };
+            let z = |k: usize| if ZS[b][k] >= 1e-3 { '~' } else if ZM[b][k] < 0.01 { '0' } else if ZM[b][k] > 0.99 { '1' } else { '?' };
+            println!("bucket {b:2} L2 {}  L3 {}", (0..16).map(c).collect::<String>(), (0..32).map(z).collect::<String>()); } }
+        let acts: f64 = ACT[..512].iter().sum::<u64>() as f64 / n / 1024.0;
+        println!("pairs: mean share non-zero {acts:.3}; never on {}", ACT[..512].iter().filter(|&&a| a == 0).count());
+        for (name, code) in [("squares of L2 frozen", 200usize)] { DOFF = code; println!("{name}: {:+.2}%", 100.0 * (run() / base - 1.0)); DOFF = 999; }
+        ZOFF = 200; println!("all of L3 frozen (skip only): {:+.2}%", 100.0 * (run() / base - 1.0)); ZOFF = 999;
+        let mut l2 = Vec::new(); for k in 0..16 { DOFF = 100 + k; l2.push((100.0 * (run() / base - 1.0) * 10.0).round() / 10.0); } DOFF = 999;
+        println!("each L2 neuron frozen, % loss: {l2:?}");
+        let mut l3 = Vec::new(); for k in 0..32 { ZOFF = k; l3.push((100.0 * (run() / base - 1.0) * 100.0).round() / 100.0); } ZOFF = 999;
+        println!("each L3 neuron frozen, % loss: {l3:?}");
+        PM_ON = true;
+        let short = 6000.min(set.len());
+        let quick = || set[..short].iter().map(|(p, b, a)| part(net.evaluate(a, b).score as f32 / 400.0, p)).sum::<f64>();
+        let l0 = quick();
+        let up: Vec<f64> = (0..512).map(|i| { PM[i] = 0; let l = quick(); PM[i] = 1; l / l0 - 1.0 }).collect();
+        println!("pairs whose removal does not raise loss: {}", up.iter().filter(|&&u| u <= 0.0).count());
+        let mut order: Vec<usize> = (0..512).collect(); order.sort_by(|&a, &b| up[a].total_cmp(&up[b]));
+        for k in [32, 64, 128, 256] { for &i in &order[..k] { PM[i] = 0; }
+            println!("drop weakest {k} pairs: {:+.1}%", 100.0 * (set[short..].iter().map(|(p, b, a)| part(net.evaluate(a, b).score as f32 / 400.0, p)).sum::<f64>() / { PM_ON = false; let l = set[short..].iter().map(|(p, b, a)| part(net.evaluate(a, b).score as f32 / 400.0, p)).sum::<f64>(); PM_ON = true; l } - 1.0)); PM = [1; 1024]; }
+        PM_ON = false;
+    }
+    Ok(())
+}

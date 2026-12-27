@@ -756,7 +756,14 @@ impl Searcher {
         if let Some(sample) = &mut self.visited {
             sample.add(board);
         }
-        self.evaluator.evaluate(board, &self.acc[ply], &mut self.tide)
+        match unc_mode() {
+            Unc::Net => self.evaluator.evaluate(board, &self.acc[ply], &mut self.tide),
+            Unc::Const(u) => Eval { score: self.evaluator.score(board, &self.acc[ply], &mut self.tide), uncertainty: *u },
+            Unc::Size(t) => {
+                let score = self.evaluator.score(board, &self.acc[ply], &mut self.tide);
+                Eval { score, uncertainty: t[(score.unsigned_abs() as usize / 20).min(t.len() - 1)] }
+            }
+        }
     }
 
     /// Accumulators are brought up to date only when something reads them.
@@ -1268,6 +1275,50 @@ impl Searcher {
             }
             let quiet = m.is_quiet();
             let mut history = None;
+            if ply > 0 && audit_on() && !IN_AUDIT.get() && index >= 1 && best > -MATE_BOUND && !in_check && !pv_node
+                && excluded.is_none() && (2..=14).contains(&depth) && !is_mate(alpha) {
+                let every = match depth { 2..=3 => 400, 4..=6 => 100, 7..=9 => 25, _ => 8 };
+                self.probe_rng ^= self.probe_rng << 13; self.probe_rng ^= self.probe_rng >> 7; self.probe_rng ^= self.probe_rng << 17;
+                if (self.probe_rng >> 20) % every == 0 {
+                    let h = if quiet { self.quiet_history(board, m, ply) } else { self.captures[Self::capture_slot(board, m)] as i32 };
+                    let lmp = quiet && index as i32 > self.pruning.move_count(depth, improving);
+                    let fut = quiet && eval.score + self.pruning.futility(depth, eval.uncertainty) <= alpha;
+                    let see = board.see_ge(m, 0);
+                    let hist = quiet && self.pruning.reaches(depth, 3) && h < self.pruning.history(depth);
+                    let seep = depth <= 6 && !board.see_ge(m, self.pruning.exchange(depth, quiet));
+                    let mut next = *board; next.make_move(m);
+                    let gives_check = next.in_check();
+                    let code = if gives_check { 0 } else if quiet && self.pruning.reaches(depth, 2) && lmp { 1 } else if quiet && self.pruning.reaches(depth, 2) && fut { 2 } else if hist { 3 } else if seep { 4 } else { 0 };
+                    let ctx = Context { depth, index, pv: false, cut_node, improving, quiet, gives_check, in_check,
+                        killer: killers.contains(&m), tt_move: !tt_move.is_none(), tt_capture: tt_move.is_capture(), good_see: quiet,
+                        history: h, margin: eval.score - alpha, uncertainty: eval.uncertainty };
+                    let now = if depth >= 3 && index >= 2 && (quiet || !see) { self.pruning.reduction(&ctx).clamp(0, (depth - 2).max(0)) } else { 0 };
+                    let full = depth - 1;
+                    let r = ((self.probe_rng >> 40) % (full as u64 + 1)) as i32; // 0 ..= full (down to quiescence)
+                    let path: i32 = (1..=ply).map(|p| self.reductions[p]).sum();
+                    let on_path = (1..=ply).filter(|&p| self.reductions[p] > 0).count();
+                    let parent = self.reductions[ply];
+                    IN_AUDIT.set(true);
+                    let (saved_place, saved_r) = (self.places[ply], self.reductions[ply + 1]);
+                    self.places[ply] = Self::place(board, m);
+                    self.enter(&next, ply);
+                    let n0 = self.nodes;
+                    self.reductions[ply + 1] = r;
+                    let a = -self.negamax(&next, -alpha - 1, -alpha, full - r, ply + 1, true);
+                    self.reductions[ply + 1] = 0;
+                    let n1 = self.nodes;
+                    let b = -self.negamax(&next, -alpha - 1, -alpha, full, ply + 1, !cut_node);
+                    let n2 = self.nodes;
+                    self.keys.pop();
+                    self.places[ply] = saved_place; self.reductions[ply + 1] = saved_r;
+                    IN_AUDIT.set(false);
+                    if self.aborted { return 0; }
+                    eprintln!("A {depth} {index} {} {h} {} {} {} {} {} {} {} {} {see} {path} {on_path} {parent} {ply} {code} {now} {r} {} {} {} {} {every} {}",
+                        quiet as i32, eval.score - alpha, eval.uncertainty, improving as i32, cut_node as i32, killers.contains(&m) as i32,
+                        gives_check as i32, !tt_move.is_none() as i32, tt_move.is_capture() as i32,
+                        (a > alpha) as i32, (b > alpha) as i32, n1 - n0, n2 - n1, static_score - alpha);
+                }
+            }
             if ply > 0
                 && best > -MATE_BOUND
                 && !in_check
@@ -1365,7 +1416,7 @@ impl Searcher {
                 }
             }
 
-            if quiet && history.is_none() && depth >= 3 && index >= 2 {
+            if quiet && history.is_none() && depth >= 3 && index >= 1 {
                 history = Some(self.quiet_history(board, m, ply));
             }
             self.places[ply] = Self::place(board, m);
@@ -1376,7 +1427,12 @@ impl Searcher {
                 s = -self.negamax(&next, -beta, -alpha, new_depth, ply + 1, !pv_node && !cut_node);
             } else {
                 let mut r = 0;
-                if depth >= 3 && index >= 2 && (quiet || !board.see_ge(m, 0)) {
+                if let Some(dial) = risk_dials().as_ref().filter(|d| depth >= 3 && !in_check && index as i32 > pv_node as i32 && (d[4] == 0.0 || index >= 2 && (quiet || !board.see_ge(m, 0))) && (d[5] == 0.0 || !pv_node)) {
+                    let h = if quiet { history.unwrap_or(0) } else { self.captures[Self::capture_slot(board, m)] as i32 };
+                    let x = risk(depth, index, quiet, h, eval.score - alpha, eval.uncertainty, improving, cut_node, killers.contains(&m), gives_check,
+                        !tt_move.is_none(), tt_move.is_capture(), !board.see_ge(m, 0), self.reductions[ply], (1..ply).map(|p| self.reductions[p]).sum());
+                    r = ((dial[0] + dial[1] * (depth as f32).ln() + dial[2] * x - dial[3] * pv_node as i32 as f32) as i32).clamp(0, (new_depth - 1).max(0));
+                } else if depth >= 3 && index >= 2 && (quiet || !board.see_ge(m, 0)) {
                     let history = history.unwrap_or(0);
                     let ctx = Context {
                         depth,
@@ -1740,4 +1796,36 @@ impl<'a> Picker<'a> {
             return Some(m);
         }
     }
+}
+
+pub enum Unc { Net, Const(i32), Size(Vec<i32>) }
+/// Test only: UNC=45 (a constant) or UNC=a,b,c (by the score's size, steps of 20).
+fn unc_mode() -> &'static Unc {
+    static MODE: std::sync::OnceLock<Unc> = std::sync::OnceLock::new();
+    MODE.get_or_init(|| match std::env::var("UNC") {
+        Err(_) => Unc::Net,
+        Ok(s) => { let v: Vec<i32> = s.split(',').map(|x| x.parse().unwrap()).collect(); if v.len() == 1 { Unc::Const(v[0]) } else { Unc::Size(v) } }
+    })
+}
+
+thread_local! { static IN_AUDIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+fn audit_on() -> bool { static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *ON.get_or_init(|| std::env::var("AUD").is_ok()) }
+
+/// -ln of the measured chance that this move matters: that a full search of it beats alpha.
+#[allow(clippy::too_many_arguments)]
+fn risk(depth: i32, index: usize, quiet: bool, h: i32, margin: i32, unc: i32, impr: bool, cut: bool, killer: bool, check: bool,
+    tt: bool, ttcap: bool, loses: bool, parent: i32, above: i32) -> f32 {
+    const W: [f32; 20] = [-2.211,-0.680,-0.515,0.387,-0.290,0.433,-0.965,0.781,0.412,0.848,0.487,1.025,-0.070,-0.193,-1.547,0.412,0.314,0.125,-0.065,-0.090];
+    let f = |b: bool| b as i32 as f32;
+    let h = h.clamp(-12000, 12000) as f32 / 4000.0;
+    let m = margin.clamp(-300, 150) as f32 / 100.0;
+    let q = f(quiet);
+    let s = W[0] + W[1] * (depth as f32).ln() + W[2] * (index as f32).ln() + W[3] * q * h.max(0.0) + W[4] * q * (-h).max(0.0) + W[5] * (1.0 - q) * h
+        + W[6] * (-m).max(0.0) + W[7] * m.max(0.0) + W[8] * f(impr) + W[9] * f(cut) + W[10] * f(killer) + W[11] * f(check) + W[12] * f(tt) + W[13] * f(ttcap)
+        + W[14] * f(loses) + W[15] * (1.0 - q) + W[16] * f(parent > 0) + W[17] * parent.min(5) as f32 + W[18] * above.min(8) as f32 + W[19] * (1.0 + unc as f32).ln();
+    (-s).exp().ln_1p().min(14.0)
+}
+fn risk_dials() -> &'static Option<Vec<f32>> {
+    static D: std::sync::OnceLock<Option<Vec<f32>>> = std::sync::OnceLock::new();
+    D.get_or_init(|| std::env::var("RISK").ok().map(|s| s.split(',').map(|x| x.parse().unwrap()).collect()))
 }

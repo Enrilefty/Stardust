@@ -222,6 +222,7 @@ fn run(cmd: &str, o: &Options) -> CliResult {
             o.get("epochs", 10)?,
             threads,
         ),
+        "ablate" => train::ablate(&o.text("net", "x"), &o.text("data", "x"), o.get("count", 20_000)?),
         "nnue-loss" => {
             let net = o.text("net", "stardust.nnue");
             let loss = train::nnue_loss(

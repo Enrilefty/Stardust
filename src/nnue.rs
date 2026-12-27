@@ -375,7 +375,33 @@ pub fn bucket(board: &Board) -> usize {
     (board.occ().count_ones() as usize).saturating_sub(2).min(31) / 4
 }
 
+pub static mut PM_ON: bool = false;
+pub static mut PM: [u8; 1024] = [1; 1024];
+pub static mut ACT: [u64; 1024] = [0; 1024];
+pub static mut REC: bool = false;
+pub static mut SEEN: [u64; 16] = [0; 16];
+pub static mut DM: [[f64; 32]; 16] = [[0.0; 32]; 16];
+pub static mut DS: [[f64; 32]; 16] = [[0.0; 32]; 16];
+pub static mut ZM: [[f64; 32]; 16] = [[0.0; 32]; 16];
+pub static mut ZS: [[f64; 32]; 16] = [[0.0; 32]; 16];
+pub static mut DOFF: usize = 999;
+pub static mut ZOFF: usize = 999;
+
 impl Network {
+    /// Plain network: the contribution of each neuron pair (both sides) to the score, centipawns.
+    pub fn parts(&self, acc: &Accumulator, board: &Board, out: &mut [f32]) {
+        let (h, b) = (self.hidden, bucket(board));
+        out[..h].fill(0.0);
+        for (i, view) in [board.stm, !board.stm].into_iter().enumerate() {
+            let values = &acc.0[view.idx() * h..][..h];
+            let w = &self.output_weights[((b * 2) * 2 + i) * h..][..h];
+            for k in 0..h {
+                let v = (values[k] as i32).clamp(0, QA) as f32;
+                out[k] += v * v * w[k] as f32 / QA as f32 * SCALE as f32 / (QA * QB) as f32;
+            }
+        }
+    }
+
     pub fn to_bytes(&self) -> Vec<u8> {
         if let Some(head) = &self.head {
             let mut out = NOVA_MAGIC.to_vec();
@@ -874,6 +900,10 @@ impl Network {
                 _ => pair_products(lo, hi, out),
             }
         }
+        unsafe {
+            if PM_ON { for i in 0..half { prods[i] *= PM[i]; prods[half + i] *= PM[i]; } }
+            if REC { for i in 0..half { if prods[i] != 0 { ACT[i] += 1; } if prods[half + i] != 0 { ACT[i] += 1; } } }
+        }
         // L2 as integers, visiting only non-zero products; blocks of 8 zeros are skipped at once.
         let w2 = &head.w2[b * h * L2..][..h * L2];
         // First the indices of the non-zero products, without branching on each byte.
@@ -890,6 +920,12 @@ impl Network {
             let c = (y[k] as f32 * (1.0 / (QP * QB as f32)) + b2[k]).clamp(0.0, 1.0);
             d[k] = c;
             d[L2 + k] = c * c;
+        }
+        unsafe {
+            if REC { SEEN[b] += 1; for k in 0..2 * L2 { DM[b][k] += d[k] as f64; DS[b][k] += (d[k] * d[k]) as f64; } }
+            if DOFF < 2 * L2 { d[DOFF] = DM[b][DOFF] as f32; }
+            if DOFF >= 100 && DOFF < 100 + L2 { let k = DOFF - 100; d[k] = DM[b][k] as f32; d[k + L2] = DM[b][k + L2] as f32; }
+            if DOFF == 200 { for k in L2..2 * L2 { d[k] = DM[b][k] as f32; } }
         }
         let scales = tide.and_then(|t| t.scales);
         if let Some(s) = scales {
@@ -909,6 +945,11 @@ impl Network {
         };
         if !head.b5.is_empty() {
             z = dense(&head.w5t[b * L3 * L4..][..L3 * L4], &head.b5[b * L4..], &z);
+        }
+        unsafe {
+            if REC { for k in 0..L3 { ZM[b][k] += z[k] as f64; ZS[b][k] += (z[k] * z[k]) as f64; } }
+            if ZOFF < L3 { z[ZOFF] = ZM[b][ZOFF] as f32; }
+            if ZOFF == 200 { for k in 0..L3 { z[k] = ZM[b][k] as f32; } }
         }
         let n = L3 + 2 * L2;
         let out = |o: usize| {
