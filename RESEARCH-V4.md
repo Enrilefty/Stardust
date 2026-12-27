@@ -186,4 +186,4 @@ Measured in the engine on 20,000 Leela positions and 7,818 positions sampled ins
 
 **Nothing is plainly useless in the first layer.** Every pair of neurons is on in some positions. Removing the 32 weakest of 512 pairs costs 7 to 15% more error on Leela positions, and about nothing (−1 to +2%) on search positions. Holding the squared half of L2's outputs at its mean costs 55 to 58%, and holding all of L3 costs 34 to 38%: both layers earn their place. Single L3 neurons hardly matter, so 32 may be more than needed.
 
-`shapes-5` (400 million positions each): the fix, the old start, L2 of 8 and 32, L3 of 16, and a network that does not learn its expected error at all.
+`shapes-5` (400 million positions each): the fix, the old start, first layers of 768 and 512 instead of 1,024, L2 of 8, and a network that does not learn its expected error at all.
