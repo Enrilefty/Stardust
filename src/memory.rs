@@ -22,7 +22,8 @@ pub fn zeros<T: Zero>(n: usize) -> Vec<T> {
         return Vec::new();
     }
     // SAFETY: the block has the layout a `Vec` of `n` would have, and blank values are valid.
-    let v = unsafe {
+    #[allow(unused_mut)]
+    let mut v = unsafe {
         let p = alloc_zeroed(layout);
         if p.is_null() {
             handle_alloc_error(layout);
@@ -30,6 +31,11 @@ pub fn zeros<T: Zero>(n: usize) -> Vec<T> {
         Vec::from_raw_parts(p.cast::<T>(), n, n)
     };
     big_pages(v.as_ptr() as usize, layout.size());
+    // Test only: every page is taken now instead of during the search.
+    for i in (0..layout.size()).step_by(4096) {
+        // SAFETY: inside the block, and it stays blank.
+        unsafe { v.as_mut_ptr().cast::<u8>().add(i).write_volatile(0) };
+    }
     v
 }
 
