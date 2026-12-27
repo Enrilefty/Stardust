@@ -56,6 +56,11 @@ pub const CLASH_MAGIC: &[u8; 8] = b"SDNNUE09";
 /// header, the first the number of blocks, and L2's weights in banks of 16 neurons.
 pub const DEEP_MAGIC: &[u8; 8] = b"SDNNUE10";
 /// Most blocks a head may have.
+/// First 8 bytes of a network whose first layer counts in bytes (RESEARCH-V4.md).
+pub const COUNT_MAGIC: &[u8; 8] = b"SDNNUE11";
+/// Neurons a side in such a network, and in its first hidden layer, at most.
+const COUNT_MAX: usize = 16384;
+const MAX_L2: usize = 128;
 const MAX_BLOCKS: usize = 16;
 /// Nova's head: output buckets, and the sizes of its two hidden layers.
 pub const NOVA_BUCKETS: usize = 16;
@@ -67,6 +72,8 @@ const L4: usize = 32;
 const QP: f32 = 127.0;
 /// Largest first layer a Nova network may have (per side).
 const NOVA_MAX: usize = 2048;
+/// Products of one panel, at most.
+const PANEL_MAX: usize = 4096;
 /// One bucket: the same as a network without king buckets.
 pub const FLAT: [u8; 32] = [0; 32];
 pub const BUCKETS: usize = 8;
@@ -134,6 +141,62 @@ pub struct Network {
     /// The slow network, in two-clock networks.
     pub tide: Option<Box<Tide>>,
     pub clash: Clash,
+    /// Each neuron's step in QA units, in networks whose first layer counts in bytes: a neuron's
+    /// value is its count times its step. `feature_weights` and `feature_biases` then hold two
+    /// counts in each i16. Empty otherwise.
+    pub steps: Vec<u8>,
+    /// Equal slices of the first layer. With more than one, each bank of 16 neurons of the first
+    /// hidden layer reads the products of its own slice only.
+    pub panels: usize,
+}
+
+/// A number the first layer keeps its running sums in.
+trait Lane: Copy {
+    fn plus(self, o: Self) -> Self;
+    fn minus(self, o: Self) -> Self;
+    fn of(v: &[i16]) -> &[Self];
+    fn of_mut(v: &mut [i16]) -> &mut [Self];
+}
+
+impl Lane for i16 {
+    #[inline(always)]
+    fn plus(self, o: i16) -> i16 {
+        self.wrapping_add(o)
+    }
+    #[inline(always)]
+    fn minus(self, o: i16) -> i16 {
+        self.wrapping_sub(o)
+    }
+    fn of(v: &[i16]) -> &[i16] {
+        v
+    }
+    fn of_mut(v: &mut [i16]) -> &mut [i16] {
+        v
+    }
+}
+
+impl Lane for i8 {
+    #[inline(always)]
+    fn plus(self, o: i8) -> i8 {
+        self.wrapping_add(o)
+    }
+    #[inline(always)]
+    fn minus(self, o: i8) -> i8 {
+        self.wrapping_sub(o)
+    }
+    fn of(v: &[i16]) -> &[i8] {
+        // SAFETY: the same memory; every byte is a valid i8, and bytes need no alignment.
+        unsafe { std::slice::from_raw_parts(v.as_ptr().cast(), 2 * v.len()) }
+    }
+    fn of_mut(v: &mut [i16]) -> &mut [i8] {
+        // SAFETY: as in `of`, and the borrow is exclusive.
+        unsafe { std::slice::from_raw_parts_mut(v.as_mut_ptr().cast(), 2 * v.len()) }
+    }
+}
+
+/// Two counts to an i16, as they lie in memory.
+fn packed(bytes: &[u8]) -> Vec<i16> {
+    bytes.as_chunks::<2>().0.iter().map(|b| i16::from_ne_bytes(*b)).collect()
 }
 
 /// Which clipped values the pairwise products multiply. Every side has a low and a high half.
@@ -459,9 +522,11 @@ impl Network {
     pub fn to_bytes(&self) -> Vec<u8> {
         if let Some(head) = &self.head {
             let clash = self.clash != Clash::None;
-            let deep = head.l2 != L2 || !head.blocks.is_empty();
+            let counts = !self.steps.is_empty();
+            let deep = counts || self.panels > 1 || head.l2 != L2 || !head.blocks.is_empty();
             let magic = if clash { CLASH_MAGIC } else { NOVA_MAGIC };
-            let mut out = if deep { DEEP_MAGIC } else { magic }.to_vec();
+            let deep_magic = if counts { COUNT_MAGIC } else { DEEP_MAGIC };
+            let mut out = if deep { deep_magic } else { magic }.to_vec();
             out.extend((self.hidden as u32).to_le_bytes());
             out.extend(self.kings);
             let l4 = match self.clash {
@@ -476,11 +541,14 @@ impl Network {
             };
             out.extend([NOVA_BUCKETS as u8, head.l2 as u8, L3 as u8, l4]);
             if deep {
-                out.extend([head.blocks.len() as u8, 0, 0, 0]);
+                out.extend([head.blocks.len() as u8, self.panels as u8, 0, 0]);
             }
             for part in [&self.feature_weights[..], &self.feature_biases] {
-                out.extend(part.iter().flat_map(|w| w.to_le_bytes()));
+                // Counts lie in memory as in the file, two to an i16.
+                let bytes = |w: &i16| if counts { w.to_ne_bytes() } else { w.to_le_bytes() };
+                out.extend(part.iter().flat_map(bytes));
             }
+            out.extend(&self.steps);
             out.extend(head.w2.iter().map(|&w| w as u8));
             let w5 = transposed(&head.w5t, L3, L4);
             for part in [&head.b2, &head.w3, &head.b3, &w5, &head.b5, &head.w4, &head.b4] {
@@ -504,7 +572,8 @@ impl Network {
 
     pub fn from_bytes(data: &[u8]) -> Result<Self, String> {
         if data.len() >= 8
-            && [NOVA_MAGIC, CLASH_MAGIC, DEEP_MAGIC].contains(&data[..8].try_into().unwrap())
+            && [NOVA_MAGIC, CLASH_MAGIC, DEEP_MAGIC, COUNT_MAGIC]
+                .contains(&data[..8].try_into().unwrap())
         {
             return Self::from_nova_bytes(data);
         }
@@ -559,6 +628,8 @@ impl Network {
             head: None,
             tide: None,
             clash: Clash::None,
+            steps: Vec::new(),
+            panels: 1,
         })
     }
 
@@ -618,14 +689,16 @@ impl Network {
             return Err("network file has the wrong length".into());
         }
         let hidden = u32::from_le_bytes(data[8..12].try_into().unwrap()) as usize;
-        if hidden == 0 || hidden > NOVA_MAX || !hidden.is_multiple_of(16) {
+        let counts = &data[..8] == COUNT_MAGIC;
+        let most = if counts { COUNT_MAX } else { NOVA_MAX };
+        if hidden == 0 || hidden > most || !hidden.is_multiple_of(16) {
             return Err("unsupported hidden size".into());
         }
         let kings: [u8; 32] = data[12..44].try_into().unwrap();
         if king_buckets(&kings) > 32 {
             return Err("too many king buckets".into());
         }
-        let deep = &data[..8] == DEEP_MAGIC;
+        let deep = counts || &data[..8] == DEEP_MAGIC;
         if deep && data.len() < 52 {
             return Err("network file has the wrong length".into());
         }
@@ -637,13 +710,20 @@ impl Network {
             (true, 2) => (Clash::Half, 0),
             _ => return Err("unsupported products".into()),
         };
-        let products = clash.products(hidden);
-        if clash != Clash::None && (!hidden.is_multiple_of(64) || products > NOVA_MAX) {
+        let panels = if deep { data[49].max(1) as usize } else { 1 };
+        if !hidden.is_multiple_of(panels) || !l2.is_multiple_of(panels * L2) {
+            return Err("unsupported panels".into());
+        }
+        // Products that each neuron of the first hidden layer reads.
+        let products = clash.products(hidden / panels);
+        let divisor = if clash != Clash::None || counts { 64 } else { 16 };
+        if !(hidden / panels).is_multiple_of(divisor) || products > PANEL_MAX {
             return Err("unsupported hidden size".into());
         }
         if data[44..47] != [NOVA_BUCKETS as u8, l2 as u8, L3 as u8]
             || (l4 != 0 && l4 != L4)
-            || !(l2 == L2 || l2 == 2 * L2)
+            || l2 == 0
+            || l2 > MAX_L2
             || blocks > MAX_BLOCKS
         {
             return Err("unsupported Nova head".into());
@@ -653,23 +733,22 @@ impl Network {
         let floats = nb * (l2 + L3 * 2 * l2 + L3 + l4 * (L3 + 1) + 2 * (L3 + 2 * l2) + 2);
         let start = if deep { 52 } else { 48 };
         let block = nb * 2 * L3 * (L3 + 4);
-        let shorts = rows * hidden + hidden;
-        if data.len() != start + shorts * 2 + nb * products * l2 + floats * 4 + blocks * block {
+        let first = if counts { (rows + 2) * hidden } else { 2 * (rows + 1) * hidden };
+        if data.len() != start + first + nb * products * l2 + floats * 4 + blocks * block {
             return Err("network file has the wrong length".into());
         }
-        let mut at = start;
-        let mut i16s = |n: usize| {
-            let v = data[at..at + 2 * n]
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|b| i16::from_le_bytes(*b))
-                .collect();
-            at += 2 * n;
-            v
+        let (weights, rest) =
+            data[start..start + first].split_at(rows * hidden * if counts { 1 } else { 2 });
+        let (feature_weights, feature_biases, steps) = if counts {
+            let (biases, steps) = rest.split_at(hidden);
+            (packed(weights), packed(biases), steps.to_vec())
+        } else {
+            let i16s = |v: &[u8]| -> Vec<i16> {
+                v.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect()
+            };
+            (i16s(weights), i16s(rest), Vec::new())
         };
-        let feature_weights: Vec<i16> = i16s(rows * hidden);
-        let feature_biases: Vec<i16> = i16s(hidden);
+        let mut at = start + first;
         let w2: Vec<i8> = data[at..at + nb * products * l2].iter().map(|&b| b as i8).collect();
         at += nb * products * l2;
         let mut f32s = |n: usize| {
@@ -707,6 +786,8 @@ impl Network {
             head: Some(Box::new(head)),
             tide: None,
             clash,
+            steps,
+            panels,
         })
     }
 
@@ -714,8 +795,18 @@ impl Network {
         Self::from_bytes(&std::fs::read(path).map_err(|e| format!("{path}: {e}"))?)
     }
 
-    fn row(&self, f: usize) -> &[i16] {
-        &self.feature_weights[f * self.hidden..][..self.hidden]
+    #[inline(always)]
+    fn row<T: Lane>(&self, f: usize) -> &[T] {
+        &T::of(&self.feature_weights)[f * self.hidden..][..self.hidden]
+    }
+
+    /// i16s that hold one side's running sums.
+    fn stride(&self) -> usize {
+        if self.steps.is_empty() {
+            self.hidden
+        } else {
+            self.hidden / 2
+        }
     }
 
     /// First feature row of this side's king bucket.
@@ -723,35 +814,36 @@ impl Network {
         self.kings[king_slot(board, view)] as usize * FEATURES
     }
 
-    fn refresh_view(&self, board: &Board, view: Color, acc: &mut [i16]) {
+    fn refresh_view<T: Lane>(&self, board: &Board, view: Color, acc: &mut [i16]) {
         acc.copy_from_slice(&self.feature_biases);
+        let acc = T::of_mut(acc);
         let (mirror, base) = (mirrored(board, view), self.base(board, view));
         for sq in Squares(board.occ()) {
             if let Some((c, k)) = board.piece_at(sq) {
-                let row = self.row(base + feature(view, mirror, c, k, sq));
-                acc.iter_mut().zip(row).for_each(|(a, w)| *a = a.wrapping_add(*w));
+                let row = self.row::<T>(base + feature(view, mirror, c, k, sq));
+                acc.iter_mut().zip(row).for_each(|(a, w)| *a = a.plus(*w));
             }
         }
     }
 
     /// Adds the first `A` rows and subtracts the first `S` in one pass; returns both counts.
-    fn apply<const A: usize, const S: usize>(
+    fn apply<T: Lane, const A: usize, const S: usize>(
         &self,
-        acc: &mut [i16],
+        acc: &mut [T],
         adds: &[usize],
         subs: &[usize],
     ) -> (usize, usize) {
         let h = self.hidden;
         let acc = &mut acc[..h];
-        let a: [&[i16]; A] = std::array::from_fn(|i| &self.row(adds[i])[..h]);
-        let s: [&[i16]; S] = std::array::from_fn(|i| &self.row(subs[i])[..h]);
+        let a: [&[T]; A] = std::array::from_fn(|i| &self.row(adds[i])[..h]);
+        let s: [&[T]; S] = std::array::from_fn(|i| &self.row(subs[i])[..h]);
         for i in 0..h {
             let mut x = acc[i];
             for r in &a {
-                x = x.wrapping_add(r[i]);
+                x = x.plus(r[i]);
             }
             for r in &s {
-                x = x.wrapping_sub(r[i]);
+                x = x.minus(r[i]);
             }
             acc[i] = x;
         }
@@ -759,7 +851,7 @@ impl Network {
     }
 
     /// Like `refresh_view`, from the saved accumulator for this bucket.
-    fn refresh_cached(
+    fn refresh_cached<T: Lane>(
         &self,
         board: &Board,
         view: Color,
@@ -796,17 +888,18 @@ impl Network {
         }
         // Several rows a pass: the saved values are then loaded and stored once for all of them.
         let (mut adds, mut subs) = (&adds[..n_add], &subs[..n_sub]);
+        let sums = T::of_mut(saved);
         while !adds.is_empty() || !subs.is_empty() {
             let (a, s) = match (adds.len(), subs.len()) {
-                (3.., 3..) => self.apply::<3, 3>(saved, adds, subs),
-                (2.., 2..) => self.apply::<2, 2>(saved, adds, subs),
-                (1.., 1..) => self.apply::<1, 1>(saved, adds, subs),
-                (4.., _) => self.apply::<4, 0>(saved, adds, subs),
-                (2.., _) => self.apply::<2, 0>(saved, adds, subs),
-                (1.., _) => self.apply::<1, 0>(saved, adds, subs),
-                (_, 4..) => self.apply::<0, 4>(saved, adds, subs),
-                (_, 2..) => self.apply::<0, 2>(saved, adds, subs),
-                _ => self.apply::<0, 1>(saved, adds, subs),
+                (3.., 3..) => self.apply::<T, 3, 3>(sums, adds, subs),
+                (2.., 2..) => self.apply::<T, 2, 2>(sums, adds, subs),
+                (1.., 1..) => self.apply::<T, 1, 1>(sums, adds, subs),
+                (4.., _) => self.apply::<T, 4, 0>(sums, adds, subs),
+                (2.., _) => self.apply::<T, 2, 0>(sums, adds, subs),
+                (1.., _) => self.apply::<T, 1, 0>(sums, adds, subs),
+                (_, 4..) => self.apply::<T, 0, 4>(sums, adds, subs),
+                (_, 2..) => self.apply::<T, 0, 2>(sums, adds, subs),
+                _ => self.apply::<T, 0, 1>(sums, adds, subs),
             };
             (adds, subs) = (&adds[a..], &subs[s..]);
         }
@@ -814,9 +907,13 @@ impl Network {
     }
 
     pub fn refresh(&self, board: &Board) -> Accumulator {
-        let mut acc = Aligned::zeros(2 * self.hidden);
-        for (view, half) in Color::ALL.into_iter().zip(acc.chunks_exact_mut(self.hidden)) {
-            self.refresh_view(board, view, half);
+        let mut acc = Aligned::zeros(2 * self.stride());
+        for (view, half) in Color::ALL.into_iter().zip(acc.chunks_exact_mut(self.stride())) {
+            if self.steps.is_empty() {
+                self.refresh_view::<i16>(board, view, half);
+            } else {
+                self.refresh_view::<i8>(board, view, half);
+            }
         }
         Accumulator(acc)
     }
@@ -830,9 +927,25 @@ impl Network {
         next: &mut Accumulator,
         cache: &mut RefreshCache,
     ) {
-        let h = self.hidden;
-        if next.0.len() != 2 * h {
-            next.0 = Aligned::zeros(2 * h);
+        if self.steps.is_empty() {
+            self.update_in::<i16>(prev, old, new, next, cache);
+        } else {
+            self.update_in::<i8>(prev, old, new, next, cache);
+        }
+    }
+
+    #[inline]
+    fn update_in<T: Lane>(
+        &self,
+        prev: &Accumulator,
+        old: &Board,
+        new: &Board,
+        next: &mut Accumulator,
+        cache: &mut RefreshCache,
+    ) {
+        let (h, stride) = (self.hidden, self.stride());
+        if next.0.len() != 2 * stride {
+            next.0 = Aligned::zeros(2 * stride);
         }
         // A move changes at most four piece squares; null moves change none.
         let mut added = [(Color::White, Kind::Pawn, Square(0)); 4];
@@ -856,37 +969,38 @@ impl Network {
             }
         }
         for view in Color::ALL {
-            let from = &prev.0[view.idx() * h..][..h];
-            let to = &mut next.0[view.idx() * h..][..h];
+            let from = &prev.0[view.idx() * stride..][..stride];
+            let to = &mut next.0[view.idx() * stride..][..stride];
             let (mirror, base) = (mirrored(new, view), self.base(new, view));
             // A king move into another bucket or half of the board changes every feature.
             if mirror != mirrored(old, view) || base != self.base(old, view) {
-                self.refresh_cached(new, view, to, cache);
+                self.refresh_cached::<T>(new, view, to, cache);
                 continue;
             }
+            let (from, to) = (&T::of(from)[..h], &mut T::of_mut(to)[..h]);
             let row = |&(c, k, sq): &(Color, Kind, Square)| {
-                self.row(base + feature(view, mirror, c, k, sq))
+                &self.row::<T>(base + feature(view, mirror, c, k, sq))[..h]
             };
             match (&added[..n_add], &removed[..n_sub]) {
                 ([a], [s]) => {
                     let (a, s) = (row(a), row(s));
                     for i in 0..h {
-                        to[i] = from[i].wrapping_add(a[i]).wrapping_sub(s[i]);
+                        to[i] = from[i].plus(a[i]).minus(s[i]);
                     }
                 }
                 ([a], [s, t]) => {
                     let (a, s, t) = (row(a), row(s), row(t));
                     for i in 0..h {
-                        to[i] = from[i].wrapping_add(a[i]).wrapping_sub(s[i]).wrapping_sub(t[i]);
+                        to[i] = from[i].plus(a[i]).minus(s[i]).minus(t[i]);
                     }
                 }
                 (adds, subs) => {
                     to.copy_from_slice(from);
                     for p in adds {
-                        to.iter_mut().zip(row(p)).for_each(|(x, w)| *x = x.wrapping_add(*w));
+                        to.iter_mut().zip(row(p)).for_each(|(x, w)| *x = x.plus(*w));
                     }
                     for p in subs {
-                        to.iter_mut().zip(row(p)).for_each(|(x, w)| *x = x.wrapping_sub(*w));
+                        to.iter_mut().zip(row(p)).for_each(|(x, w)| *x = x.minus(*w));
                     }
                 }
             }
@@ -992,51 +1106,61 @@ impl Network {
         board: &Board,
         tide: Option<Settings>,
     ) -> Eval {
-        let (h, b) = (self.hidden, nova_bucket(board));
+        let (h, b) = (self.hidden / self.panels, nova_bucket(board));
         let half = h / 2;
-        // Pairwise products, 0 to 127, stm side first: a straight loop that vectorises.
-        let mut prods = [0u8; NOVA_MAX];
-        let halves = |view: Color| acc.0[view.idx() * h..][..h].split_at(half);
         // Where the products within a side end and those across begin, in a half.
         let own = if self.clash == Clash::Half { half / 2 } else { half };
-        for (i, view) in [board.stm, !board.stm].into_iter().enumerate() {
-            let (lo, hi) = halves(view);
-            if self.clash != Clash::None {
-                let theirs = halves(!view).1;
-                let first = if self.clash == Clash::Half { own } else { 0 };
-                pair_products(&lo[..own], &hi[..own], &mut prods[i * own..][..own]);
-                let out = &mut prods[2 * own + i * (half - first)..][..half - first];
-                pair_products(&lo[first..], &theirs[first..], out);
-                continue;
-            }
-            let out = &mut prods[i * half..][..half];
-            match &tide {
-                Some(t) if !t.gates.is_empty() => {
-                    gated_products(lo, hi, &t.gates[view.idx() * half..][..half], out)
-                }
-                _ => pair_products(lo, hi, out),
-            }
-        }
-        // L2 as integers, visiting only non-zero products; blocks of 8 zeros are skipped at once.
         let p = self.clash.products(h);
         // L2's dual activation: clipped, and clipped squared.
         let l2 = head.l2;
-        let mut d = [0f32; 4 * L2];
-        let size = p * L2;
-        for bank in 0..l2 / L2 {
-            // First the indices of the non-zero products, without branching on each byte.
-            // Products are at most 127, so adding 0x7F to a byte sets its top bit exactly when it is
-            // not zero, with no carry into the next byte. Blocks of eight zeros cost one test.
-            let at = b * p * l2 + bank * size;
-            let y = match head.w2q.get(at..at + size) {
-                Some(w2q) => quads::sums(&prods[..p], w2q),
-                None => sparse_l2(&prods[..p], &head.w2[at..][..size]),
+        let (banks, size) = (l2 / L2 / self.panels, p * L2);
+        let mut d = [0f32; 2 * MAX_L2];
+        // Pairwise products, 0 to 127, stm side first.
+        let mut prods = [0u8; PANEL_MAX];
+        for panel in 0..self.panels {
+            // The low (0) or high (1) half of a side's slice from its value `at` on, times that of
+            // another (or the same) side.
+            let multiply = |a: Color, b: Color, at: usize, out: &mut [u8]| {
+                let (lo, hi, n) = (panel * h + at, panel * h + half + at, out.len());
+                if self.steps.is_empty() {
+                    let side = |v: Color, at: usize| &acc.0[v.idx() * self.hidden + at..][..n];
+                    return pair_products(side(a, lo), side(b, hi), out);
+                }
+                let sums = i8::of(&acc.0);
+                let side = |v: Color, at: usize| {
+                    (&sums[v.idx() * self.hidden + at..][..n], &self.steps[at..][..n])
+                };
+                count_products(side(a, lo), side(b, hi), out)
             };
-            let b2 = &head.b2[b * l2 + bank * L2..][..L2];
-            for k in 0..L2 {
-                let c = (y[k] as f32 * (1.0 / (QP * QB as f32)) + b2[k]).clamp(0.0, 1.0);
-                d[bank * L2 + k] = c;
-                d[l2 + bank * L2 + k] = c * c;
+            for (i, view) in [board.stm, !board.stm].into_iter().enumerate() {
+                if self.clash != Clash::None {
+                    let first = if self.clash == Clash::Half { own } else { 0 };
+                    multiply(view, view, 0, &mut prods[i * own..][..own]);
+                    let out = &mut prods[2 * own + i * (half - first)..][..half - first];
+                    multiply(view, !view, first, out);
+                    continue;
+                }
+                let out = &mut prods[i * half..][..half];
+                match &tide {
+                    Some(t) if !t.gates.is_empty() => {
+                        let (lo, hi) = acc.0[view.idx() * h..][..h].split_at(half);
+                        gated_products(lo, hi, &t.gates[view.idx() * half..][..half], out)
+                    }
+                    _ => multiply(view, view, 0, out),
+                }
+            }
+            for bank in panel * banks..(panel + 1) * banks {
+                let at = b * p * l2 + bank * size;
+                let y = match head.w2q.get(at..at + size) {
+                    Some(w2q) => quads::sums(&prods[..p], w2q),
+                    None => sparse_l2(&prods[..p], &head.w2[at..][..size]),
+                };
+                let b2 = &head.b2[b * l2 + bank * L2..][..L2];
+                for k in 0..L2 {
+                    let c = (y[k] as f32 * (1.0 / (QP * QB as f32)) + b2[k]).clamp(0.0, 1.0);
+                    d[bank * L2 + k] = c;
+                    d[l2 + bank * L2 + k] = c * c;
+                }
             }
         }
         let d = &mut d[..2 * l2];
@@ -1350,7 +1474,7 @@ mod quads {
     #[inline]
     pub fn sums(prods: &[u8], w: &[i8]) -> [i32; L2] {
         use std::arch::x86_64::*;
-        assert!(w.len() == prods.len() * L2 && prods.len() <= super::NOVA_MAX);
+        assert!(w.len() == prods.len() * L2 && prods.len() <= super::PANEL_MAX);
         let mut y = [0i32; L2];
         // SAFETY: the build has AVX2; each group's 64 weights lie inside `w`.
         unsafe {
@@ -1380,6 +1504,39 @@ mod quads {
     )))]
     pub fn sums(_: &[u8], _: &[i8]) -> [i32; L2] {
         unreachable!()
+    }
+}
+
+/// `pair_products` from counts and each neuron's step: count times step is the value in QA units.
+/// Counts below zero are off; a product of 255 or more saturates, which is the clamp.
+#[inline]
+fn count_products((lo, a): (&[i8], &[u8]), (hi, b): (&[i8], &[u8]), out: &mut [u8]) {
+    #[cfg(target_arch = "aarch64")]
+    // SAFETY: NEON is always present on aarch64; the slices have the same length, a multiple of 16.
+    unsafe {
+        use std::arch::aarch64::*;
+        let n = out.len();
+        assert!([lo.len(), hi.len(), a.len(), b.len()] == [n; 4] && n.is_multiple_of(16));
+        let zero = vdupq_n_s8(0);
+        for j in (0..n).step_by(16) {
+            let f = |x: *const i8, step: *const u8| {
+                let (x, step) = (vreinterpretq_u8_s8(vmaxq_s8(vld1q_s8(x), zero)), vld1q_u8(step));
+                let low = vqmovn_u16(vmull_u8(vget_low_u8(x), vget_low_u8(step)));
+                vqmovn_high_u16(low, vmull_high_u8(x, step))
+            };
+            let x = f(lo.as_ptr().add(j), a.as_ptr().add(j));
+            let y = f(hi.as_ptr().add(j), b.as_ptr().add(j));
+            let high = vuzp2q_u8(
+                vreinterpretq_u8_u16(vmull_u8(vget_low_u8(x), vget_low_u8(y))),
+                vreinterpretq_u8_u16(vmull_high_u8(x, y)),
+            );
+            vst1q_u8(out.as_mut_ptr().add(j), vshrq_n_u8::<1>(high));
+        }
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    for (i, p) in out.iter_mut().enumerate() {
+        let f = |x: i8, step: u8| (x.max(0) as u16 * step as u16).min(QA as u16);
+        *p = ((f(lo[i], a[i]) * f(hi[i], b[i])) >> 9) as u8;
     }
 }
 
@@ -1429,6 +1586,8 @@ pub(crate) mod tests {
             output_bytes: Vec::new(),
             output_biases: vec![100; 2 * BUCKETS],
             head: None,
+            steps: Vec::new(),
+            panels: 1,
             tide: None,
             clash: Clash::None,
         };
@@ -1534,6 +1693,8 @@ pub(crate) mod tests {
             head: Some(Box::new(head)),
             tide: None,
             clash,
+            steps: Vec::new(),
+            panels: 1,
         }
     }
 
@@ -1544,6 +1705,88 @@ pub(crate) mod tests {
         }
         for clash in [Clash::All, Clash::Half] {
             check_nova_file(random_clash(0, clash, 64));
+        }
+    }
+
+    /// A network whose first layer counts in bytes, with weights of -3 to 3, in `panels` slices.
+    fn random_count(h: usize, panels: usize, l2: usize, clash: Clash) -> Network {
+        let mut rng = Rng(23);
+        let mut counts = |n: usize, m: usize| -> Vec<u8> {
+            (0..n).map(|_| (rng.below(2 * m + 1) as i32 - m as i32) as i8 as u8).collect()
+        };
+        let (weights, biases) = (counts(FEATURES * h, 3), counts(h, 31));
+        let steps = (0..h).map(|_| 1 + rng.below(255) as u8).collect();
+        let mut f = |n: usize| -> Vec<f32> {
+            (0..n).map(|_| rng.below(2000) as f32 / 1000.0 - 1.0).collect()
+        };
+        let nb = NOVA_BUCKETS;
+        let w2: Vec<f32> = f(nb * clash.products(h / panels) * l2);
+        let w2 = w2.iter().map(|x| (x * 9.0) as i8).collect();
+        let first = [f(nb * l2), f(nb * L3 * 2 * l2), f(nb * L3)];
+        let last = [f(nb * 2 * (L3 + 2 * l2)), f(nb * 2)];
+        let mut head = Head::new(w2, first, [Vec::new(), Vec::new()], last);
+        for _ in 0..2 {
+            let weights = f(nb * 2 * L3 * L3).iter().map(|x| (x * 60.0) as i8).collect();
+            head.blocks.push(Block::new(weights, f(nb * 2 * L3)));
+        }
+        Network {
+            hidden: h,
+            kings: FLAT,
+            feature_weights: packed(&weights).into(),
+            feature_biases: packed(&biases),
+            head: Some(Box::new(head)),
+            clash,
+            steps,
+            panels,
+            ..random_net()
+        }
+    }
+
+    #[test]
+    fn counting_files_round_trip_and_evaluate() {
+        for (h, panels, l2) in [(64, 1, 16), (256, 1, 32), (256, 4, 64), (320, 5, 80)] {
+            for clash in [Clash::None, Clash::All, Clash::Half] {
+                let mut net = random_count(h, panels, l2, clash);
+                net.output_weights = Aligned::default();
+                (net.output_biases, net.output_bytes) = (Vec::new(), Vec::new());
+                check_nova_file(net);
+            }
+        }
+    }
+
+    /// Counts and steps must give what the same weights give as ordinary 16-bit numbers, along a
+    /// game, updated move by move.
+    #[test]
+    fn counting_changes_nothing() {
+        for clash in [Clash::None, Clash::All, Clash::Half] {
+            let net = random_count(256, 1, 32, clash);
+            let wide = |v: &[i16]| -> Vec<i16> {
+                let steps = net.steps.iter().cycle();
+                i8::of(v).iter().zip(steps).map(|(&w, &step)| w as i16 * step as i16).collect()
+            };
+            let ordinary = Network {
+                feature_weights: wide(&net.feature_weights).into(),
+                feature_biases: wide(&net.feature_biases),
+                steps: Vec::new(),
+                ..net.clone()
+            };
+            let mut rng = Rng(29);
+            let mut board = Board::from_fen(crate::board::START_FEN).unwrap();
+            let (mut acc, mut cache) = (net.refresh(&board), RefreshCache::default());
+            for _ in 0..200 {
+                let moves = board.legal_moves();
+                if moves.is_empty() {
+                    break;
+                }
+                let old = board;
+                board.make_move(moves[rng.below(moves.len())]);
+                let mut next = Accumulator::default();
+                net.update(&acc, &old, &board, &mut next, &mut cache);
+                acc = next;
+                assert_eq!(acc, net.refresh(&board));
+                let slow = ordinary.evaluate(&ordinary.refresh(&board), &board);
+                assert_eq!(net.evaluate(&acc, &board), slow);
+            }
         }
     }
 

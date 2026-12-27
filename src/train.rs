@@ -332,6 +332,8 @@ impl FloatNet {
             head: None,
             tide: None,
             clash: Default::default(),
+            steps: Vec::new(),
+            panels: 1,
         }
     }
 }
