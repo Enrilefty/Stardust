@@ -3,9 +3,8 @@ use crate::board::Board;
 use crate::eval::Evaluator;
 use crate::nnue::Network;
 use crate::pruning::Pruning;
-use crate::search::{mate_in, Limits, Report, Searcher, WorthCounts, DEFAULT_MOVE_OVERHEAD_MS};
+use crate::search::{mate_in, Limits, Report, Searcher, DEFAULT_MOVE_OVERHEAD_MS};
 use crate::types::{Color, Move};
-use std::fmt::Write as _;
 use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -86,8 +85,7 @@ struct Uci {
 }
 
 pub fn run() {
-    let mut searcher = Searcher::new(256, Evaluator::builtin());
-    crate::variant::apply(&mut searcher);
+    let searcher = Searcher::new(256, Evaluator::builtin());
     let mut uci = Uci {
         board: Board::startpos(),
         keys: Vec::new(),
@@ -103,7 +101,7 @@ pub fn run() {
         let words: Vec<&str> = line.split_whitespace().collect();
         match words.first().copied().unwrap_or("") {
             "uci" => {
-                say(&format!("id name {} {}", crate::variant::name(), env!("CARGO_PKG_VERSION")));
+                say(concat!("id name Stardust ", env!("CARGO_PKG_VERSION")));
                 say("id author farilyaz");
                 say("option name Hash type spin default 256 min 1 max 65536");
                 say("option name Threads type spin default 1 min 1 max 256");
@@ -112,12 +110,6 @@ pub fn run() {
                 say("option name Ponder type check default false");
                 say("option name UCI_Chess960 type check default false");
                 say("option name EvalFile type string default <empty>");
-                say("option name WorthFile type string default <empty>");
-                say(&format!(
-                    "option name WorthMode type spin default {} min 0 max 6",
-                    crate::variant::default_worth_mode()
-                ));
-                say("option name WorthPruneDepth type spin default 4 min 0 max 64");
                 say("option name PruningFile type string default <empty>");
                 say("option name SyzygyPath type string default <empty>");
                 say("option name Clear Hash type button");
@@ -206,26 +198,6 @@ impl Uci {
                 path => Pruning::load(path),
             }
             .map(|p| s.pruning = p),
-            "worthfile" if value.eq_ignore_ascii_case("none") => {
-                s.worth = None;
-                Ok(())
-            }
-            // Unset: back to the built-in pruner (StarWanderer) or none (Stardust).
-            "worthfile" if unset => {
-                s.worth = crate::variant::is_wanderer().then(crate::variant::builtin_pruner);
-                Ok(())
-            }
-            "worthmode" => value
-                .parse::<u8>()
-                .ok()
-                .filter(|&m| m <= 6)
-                .map(|m| s.worth_mode = m)
-                .ok_or_else(|| format!("WorthMode takes 0 to 6, not {value}")),
-            "worthprunedepth" => value
-                .parse::<i32>()
-                .map(|d| s.worth_prune_depth = d.clamp(0, 64))
-                .map_err(|_| format!("WorthPruneDepth takes a number, not {value}")),
-            "worthfile" => crate::worth::Worth::load(value).map(|w| s.worth = Some(Arc::new(w))),
             "syzygypath" => crate::syzygy::init(if unset { "" } else { value }).map(|n| {
                 if n > 0 {
                     say(&format!("info string tablebases loaded, up to {n} pieces"));
@@ -296,24 +268,6 @@ impl Uci {
             // A finished search waits for stop, or for ponderhit when pondering.
             while (infinite || ponder.load(Ordering::Relaxed)) && !stop.load(Ordering::Relaxed) {
                 std::thread::sleep(Duration::from_millis(2));
-            }
-            if s.worth.is_some() {
-                let mut total = WorthCounts::default();
-                let mut buckets = String::new();
-                for (depth, counts) in s.worth_counts() {
-                    total.add(counts);
-                    if counts.worthy != 0 || counts.dead != 0 || counts.unsure != 0 {
-                        let _ = write!(
-                            buckets,
-                            " d{depth}={}/{}/{}",
-                            counts.worthy, counts.dead, counts.unsure
-                        );
-                    }
-                }
-                say(&format!(
-                    "info string worth worthy={} dead={} unsure={}{buckets}",
-                    total.worthy, total.dead, total.unsure,
-                ));
             }
             let reply = match r.pv.get(1) {
                 Some(m) => format!(" ponder {}", m.uci(board.chess960)),
