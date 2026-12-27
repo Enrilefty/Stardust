@@ -13,6 +13,42 @@ struct Keys {
     side: u64,
 }
 
+/// Every move of a piece that can be taken back, found by the change it makes to the hash.
+/// Two positions whose hashes differ by one of these are one such move apart.
+struct Steps {
+    slots: Vec<(u64, u8, u8, u8)>,
+}
+
+const STEP_SLOTS: usize = 1 << 13;
+
+static STEPS: std::sync::LazyLock<Steps> = std::sync::LazyLock::new(|| {
+    let mut slots = vec![(0, 0, 0, 0); STEP_SLOTS];
+    for color in 0..2 {
+        for kind in 1..6 {
+            for a in 0..64u8 {
+                let from = Square(a);
+                let reach = match kind {
+                    1 => attacks::knight(from),
+                    2 => attacks::bishop(from, 0),
+                    3 => attacks::rook(from, 0),
+                    4 => attacks::queen(from, 0),
+                    _ => attacks::king(from),
+                };
+                for to in Squares(reach).filter(|to| to.0 > a) {
+                    let keys = &KEYS.piece[color][kind];
+                    let change = keys[a as usize] ^ keys[to.idx()] ^ KEYS.side;
+                    let mut i = change as usize % STEP_SLOTS;
+                    while slots[i].0 != 0 {
+                        i = (i + 1) % STEP_SLOTS;
+                    }
+                    slots[i] = (change, a, to.0, color as u8);
+                }
+            }
+        }
+    }
+    Steps { slots }
+});
+
 static KEYS: Keys = {
     let mut rng = Rng(0xC4E5_5000);
     let mut k =
@@ -431,6 +467,24 @@ impl Board {
         h
     }
 
+    /// Whether the side to move can reach the position with hash `earlier` by one move of a
+    /// piece other than a pawn, capturing nothing. The move may still leave its king in check.
+    pub fn one_step_from(&self, earlier: u64) -> bool {
+        let change = self.hash ^ earlier;
+        let mut i = change as usize % STEP_SLOTS;
+        loop {
+            let (key, a, b, color) = STEPS.slots[i];
+            if key == 0 {
+                return false;
+            }
+            if key == change {
+                let clear = attacks::between(Square(a), Square(b)) & self.occ() == 0;
+                return clear && color as usize == self.stm.idx();
+            }
+            i = (i + 1) % STEP_SLOTS;
+        }
+    }
+
     pub fn check_info(&self) -> CheckInfo {
         let (us, king, occ) = (self.stm, self.king(!self.stm), self.occ());
         let (rook, bishop) = (attacks::rook(king, occ), attacks::bishop(king, occ));
@@ -542,6 +596,43 @@ impl Board {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_step_agrees_with_the_moves() {
+        let mut rng = Rng(5);
+        let (mut found, mut barred) = (0, 0);
+        for _ in 0..300 {
+            let mut b = Board::startpos();
+            let mut past = vec![b.hash];
+            for _ in 0..120 {
+                let moves = b.legal_moves();
+                if moves.is_empty() {
+                    break;
+                }
+                let after = |m: Move| {
+                    let mut next = b;
+                    next.make_move(m);
+                    next.hash
+                };
+                let reach: Vec<u64> = moves.iter().map(|&m| after(m)).collect();
+                for back in (3..=(b.halfmove as usize).min(past.len() - 1)).step_by(2) {
+                    let earlier = past[past.len() - 1 - back];
+                    let (told, true_) = (b.one_step_from(earlier), reach.contains(&earlier));
+                    assert!(told || !true_, "missed a repeat: {}", b.fen());
+                    // A step that the moves lack is one that leaves the king in check.
+                    found += true_ as usize;
+                    barred += (told && !true_) as usize;
+                }
+                // Mostly back where the piece came from, so that positions recur.
+                let back = moves.iter().find(|&&m| past.contains(&after(m)));
+                let any = moves[rng.below(moves.len())];
+                b.make_move(back.copied().filter(|_| rng.below(4) != 0).unwrap_or(any));
+                past.push(b.hash);
+            }
+        }
+        assert!(found > 500, "{found}");
+        assert!(barred * 20 < found, "{barred} of {found}");
+    }
 
     #[test]
     fn stored_checkers_stay_right() {

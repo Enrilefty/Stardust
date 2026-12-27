@@ -119,6 +119,7 @@ pub fn run() {
                 ));
                 say("option name WorthPruneDepth type spin default 4 min 0 max 64");
                 say("option name PruningFile type string default <empty>");
+                say("option name Knobs type string default <empty>");
                 say("option name SyzygyPath type string default <empty>");
                 say("option name Clear Hash type button");
                 say("uciok");
@@ -200,6 +201,20 @@ impl Uci {
                 Ok(())
             }
             "evalfile" => Network::load(value).map(|n| s.evaluator = Evaluator::Nnue(Arc::new(n))),
+            // `w12:-1.5` sets a pruning weight, any other name a feature under test.
+            "knobs" => value.split(';').filter(|p| !p.trim().is_empty()).try_for_each(|part| {
+                if part.trim() == "careful" {
+                    s.knobs = crate::knobs::Knobs::careful();
+                    return Ok(());
+                }
+                let weight = part.trim().strip_prefix('w').and_then(|p| p.split_once(':'));
+                match weight.and_then(|(i, x)| Some((i.parse::<usize>().ok()?, x.parse().ok()?))) {
+                    Some((i, x)) if i < s.pruning.0.len() => s.pruning.0[i] = x,
+                    Some(_) => return Err(format!("no such weight: {part}")),
+                    None => s.knobs.apply(part)?,
+                }
+                Ok(())
+            }),
             "pruningfile" => match value {
                 _ if unset => Ok(Pruning::builtin()),
                 "rules" => Ok(Pruning::RULES),
