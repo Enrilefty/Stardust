@@ -20,6 +20,7 @@
                                                  # test=Name=Value,... and base=... set UCI options
     python3 kaggle/launch.py stockfish REF [REF...] [vs sf_18@20+0.2 sf_19:3190@60+0.6]  # 50 games against each Stockfish (CPU); SETS=2212:10 before it for 20
     python3 kaggle/launch.py speed NAME [net=KERNEL] REF[=FILE]...  # how fast versions search on Kaggle's processor (CPU)
+    python3 kaggle/launch.py moves NAME SPEC   # versions compared by the moves they pick, judged by a deep search (CPU; kaggle/moves.py)
     python3 kaggle/launch.py losses REF KERNEL [KERNEL...]  # why games against Stockfish were lost, move by move (CPU)
     python3 kaggle/launch.py status              # what is running
 
@@ -199,6 +200,15 @@ elif what == "speed":
          {"cells": [{"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": "".join(run)}],
           "metadata": notebook("tune.ipynb", {})["metadata"], "nbformat": 4, "nbformat_minor": 4},
          gpu=False, kernels=[f"{USER}/{kernel}"] if kernel else [])
+elif what == "moves":
+    name, spec = sys.argv[2], open(sys.argv[3]).read()
+    code = open(os.path.join(HERE, "moves.py")).read()
+    run = [f"open('/tmp/moves.py', 'w').write({code!r})\n", f"open('/tmp/spec.txt', 'w').write({spec!r})\n",
+           "!curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -q\n",
+           "!cd /tmp && PATH=$HOME/.cargo/bin:$PATH python3 -u moves.py spec.txt 11 2>&1\n"]
+    push(f"stardust-moves-{name}", f"stardust-moves-{name}",
+         {"cells": [{"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": "".join(run)}],
+          "metadata": notebook("tune.ipynb", {})["metadata"], "nbformat": 4, "nbformat_minor": 4}, gpu=False)
 elif what == "tune":
     # tune [KERNEL]: tune for the network in that notebook's output (nova-1024.nnue or v3-1024.nnue,
     # e.g. stardust-v3-train-2)
