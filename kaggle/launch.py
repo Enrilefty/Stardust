@@ -169,7 +169,9 @@ elif what == "rehearse-v4":
     if "10k" in sys.argv:  # the $5 test: a deep 10,240-neuron network, then two more on the same positions
         run = run.replace("bash /tmp/r.sh", "HIDDEN=10240 LEVELS=3 PANELS=2 POOL=4 BLOCKS=8 KEEP=64 BATCH=4096 EPOCHS=2 EPOCH=1000000 CHECK_EPOCH=1500000 "
               "ALSO='four --arch nova --kings flat --clash 2 --hidden 4096 --l2 32 --blocks 8 --levels 3 --panels 2 --pool 4; today --arch v3 --hidden 1024' bash /tmp/r.sh")
-    slug = "stardust-rehearse-v4" + ("-gpu" if gpu else "")
+        run += ("\n!mkdir -p /tmp/sf && curl -sSfL https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-linux-x86-64-universal.tar.gz | tar xz -C /tmp/sf"
+                "\n!cd /tmp/v4/Stardust && python3 scripts/speed-cpu.py target/release/stardust $(find /tmp/sf -type f -name 'stockfish*' -perm -u+x | head -1) /tmp/v4/out/v4.nnue /tmp/v4/out/four.nnue")
+    slug = "stardust-rehearse-v4" + ("-gpu" if gpu else "") + ("-10k" if "10k" in sys.argv else "")
     push(slug, slug, {"cells": [{"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": run}],
                       "metadata": notebook("visited.ipynb", {})["metadata"], "nbformat": 4, "nbformat_minor": 4}, gpu=gpu)
 elif what == "shapes-cpu":
