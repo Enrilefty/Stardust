@@ -122,7 +122,7 @@ def main(stage):
     # One pair to a job; the same openings for all six matches.
     play(((whole(n), foe, f"{folder}/clock/{n}-{foe}-{i:03}",
            ["--tc", CLOCK, "--pairs", "1", "--seed", str(1 + i), "--book", "books/natural.txt"], True)
-          for i in itertools.count() for foe in ("search", "stockfish") for n in NETS), until)
+          for i in itertools.count() for foe in os.environ.get("FOES", "search stockfish").split() for n in NETS), until)
     say("finished\n" + report(folder))
     open(f"{folder}/done", "w").close()
 
