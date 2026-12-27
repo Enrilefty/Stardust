@@ -146,3 +146,15 @@ Moves at equal positions (100,000 a move, 1,500 positions, against the old tree;
 The capture and check rules saved nothing measurable (×0.84 against ×0.83 at depth 18) and are left out. **This test finds no gain in the moves from the extra depth**, only no clear loss.
 
 Also measured, not used: reply look-ahead as an ordering term (×0.98 ± 4%), a bonus for safe checks (×1.00 ± 5%), history split by attacked squares (×0.94 ± 6%), a bonus for leaving attacked squares (×1.03 ± 6%), and credit from the change in score, which gave a smaller tree and lost its first games (40 games at about −50, 20 at −89 ± 58, 100,000 positions a move; stopped).
+
+## Speeding up the network update (28 December, no gain)
+
+Bringing the network's first layer up to date takes about 36% of all time, more than any other part. It is already done only when a score is needed, 0.60 times a position in the benchmark (140,000 updates for 233,825 positions). Measured on an M2:
+
+| Question | Answer |
+|---|---|
+| What does one update cost? | About 220 cycles a side alone, about 420 inside a search. The difference is probably moving about 6 KB of weights a side through the cache |
+| Does loading the second side's weights early help? | No: 1,828 to 1,852 cycles a position against 1,800 to 1,822, with the same moves |
+| Could weights be stored in one byte, with a list of the few that do not fit? | No: 17% do not fit, about 175 of the 1,024 in a row |
+
+What is left is needing fewer updates (fewer positions, or fewer scores a position) or a network trained for one-byte weights. Speed here now depends on the network's design, not on the loop.
