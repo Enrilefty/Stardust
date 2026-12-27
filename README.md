@@ -122,6 +122,7 @@ Open <http://localhost:8080> to play it in your browser. `cargo build --release`
 - [COMPETITIVE-ANALYSIS.md](COMPETITIVE-ANALYSIS.md): what 35 top engines do, what we can learn from them, and playing for CCRL's conditions
 - [ROADMAP.md](ROADMAP.md): the checklist toward 3600+ and full-strength Stockfish
 - [PAPER.md](PAPER.md): the research and results
+- [EXPERIMENTS.md](EXPERIMENTS.md): every network we tried for version 4, failures included
 - [CHANGELOG.md](CHANGELOG.md): what changed, and how much stronger it got
 - [SPENDING.md](SPENDING.md): where the community's money goes
 
