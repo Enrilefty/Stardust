@@ -187,3 +187,26 @@ Measured in the engine on 20,000 Leela positions and 7,818 positions sampled ins
 **Nothing is plainly useless in the first layer.** Every pair of neurons is on in some positions. Removing the 32 weakest of 512 pairs costs 7 to 15% more error on Leela positions, and about nothing (−1 to +2%) on search positions. Holding the squared half of L2's outputs at its mean costs 55 to 58%, and holding all of L3 costs 34 to 38%: both layers earn their place. Single L3 neurons hardly matter, so 32 may be more than needed.
 
 `shapes-5` (400 million positions each): the fix, the old start, first layers of 768 and 512 instead of 1,024, L2 of 8, and a network that does not learn its expected error at all.
+
+## One rule for pruning: pay for risk, not for depth
+
+Reckless, PlentyChess and Stockfish all prune with a dozen or more separate rules (futility, move count, history, exchange, reductions, each for quiet moves and captures), every one with its own thresholds, tuned by hundreds of thousands of games. We copied that shape with fewer games and got a weaker version of it. What follows is a different shape.
+
+**The trials.** At a random share of late moves, a test build searches the move twice: once shortened by a *random* number of plies, once in full. 543,919 trials from 266 game positions, 400,000 positions a move, zero-window nodes with 2 to 14 plies left, not in check. Because the reduction is random, the result shows what a reduction costs, not what our rules happened to choose. (`scripts/risk-trials.patch`, `risk-collect.py`, `risk-parse.py`, `risk.py`.)
+
+**What they show**, for moves our rules keep, with 3 plies or more left:
+
+- 1.2% of late moves matter (the full search beats alpha). Which ones is quite predictable: a logistic fit on 19 signals ranks a mattering move above another 89.1% of the time (AUC, 67 positions held out). Today's reduction formula ranks them right 77.4% of the time.
+- The estimate can be trusted as a number. On the held-out positions, predicted 0.047 / 0.25 / 1.6 / 7.7% was 0.026 / 0.24 / 1.6 / 8.0%.
+- The strongest signals, by what the fit loses without them: loses material, distance below alpha, place in the order, cut node, good history, distance above alpha, depth. **The network's own expected error is among the weakest.** Near alpha, moves matter 6.1, 6.3, 6.1, 5.8 and 5.2% of the time from the surest positions to the least sure (3 plies or fewer).
+- A search one ply shorter misses 16 to 30% of the moves that matter; three plies shorter 38 to 55%.
+
+**The rule.** Let P be the chance that a move matters. If a ply less saves a fixed share of the work, and the misses grow with the plies taken, the best reduction is a straight line in ln(depth) and −ln P:
+
+    plies = A + B ln(depth) + C (−ln P)
+
+Three dials instead of dozens of thresholds. P is measured, so a new network needs one measuring run of minutes, not weeks of tuning games. Skipping a move is the same rule carried to its end: when nothing of its depth is left, it is not searched.
+
+**What is old and what may be new.** Depth counted in −ln of a move's probability is Realization Probability Search (Tsuruoka and others, shogi, 2002), which used the chance that a strong player plays the move. ProbCut (Buro, 1995) sets cuts from measured errors of shallow searches, and RankCut (Lim and Lee, 2006) from a move's place. What we have not found elsewhere is the chance measured by randomised trials inside the engine's own search, for its own window, and used for every reduction. A short search is no proof that nobody has done it.
+
+**Limits.** The trials change the hash table for the search around them, the positions come from our own games, and only moves that today's rules keep were fitted. Better ranking is not yet more strength: every learned decision we tried before lost in games. Matches are running.
