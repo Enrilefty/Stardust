@@ -12,6 +12,31 @@ pub const WEIGHTS: usize = 41;
 /// uncertainty part of a margin follows the network by itself.
 pub const SCALE: f32 = 0.6;
 
+/// Natural logarithms of 1 to 255, worked out while compiling: the reduction of every late
+/// move needs two. ln(m 2^k) = k ln 2 + 2 atanh((m - 1) / (m + 1)).
+static LN: [f32; 256] = {
+    let mut t = [0.0; 256];
+    let mut n = 1;
+    while n < 256 {
+        let k = (n as u32).ilog2();
+        let m = n as f64 / (1u32 << k) as f64;
+        let x = (m - 1.0) / (m + 1.0);
+        let (mut power, mut sum, mut i) = (x, 0.0, 1);
+        while i < 60 {
+            sum += power / i as f64;
+            power *= x * x;
+            i += 2;
+        }
+        t[n] = (k as f64 * std::f64::consts::LN_2 + 2.0 * sum) as f32;
+        n += 1;
+    }
+    t
+};
+
+fn ln(n: usize) -> f32 {
+    LN[n & 255]
+}
+
 /// What the search knows about a move just before searching it.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Context {
@@ -36,7 +61,7 @@ pub struct Context {
 impl Context {
     /// Hand-written reduction, in plies.
     pub fn baseline(&self) -> f32 {
-        let base = 0.6 + (self.depth as f32).ln() * (self.index as f32 + 1.0).ln() / 2.3;
+        let base = 0.6 + ln(self.depth as usize) * ln(self.index + 1) / 2.3;
         let mut r = base - self.history as f32 / 10_000.0;
         r += if self.cut_node { 0.8 } else { 0.0 };
         r -= if self.pv { 1.0 } else { 0.0 };
@@ -83,7 +108,7 @@ impl Pruning {
         let w = &self.0;
         let when = |b: bool, i: usize| if b { 0.2 * w[i] } else { 0.0 };
         let change = 0.15 * w[0]
-            + 0.03 * w[1] * (c.depth as f32).ln() * (c.index as f32 + 1.0).ln()
+            + 0.03 * w[1] * ln(c.depth as usize) * ln(c.index + 1)
             + when(c.cut_node, 2)
             + when(c.pv, 3)
             + when(c.improving, 4)
@@ -193,6 +218,11 @@ impl Pruning {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logarithms_are_right() {
+        assert!((1..256).all(|n| (ln(n) - (n as f32).ln()).abs() <= f32::EPSILON * ln(n)));
+    }
 
     #[test]
     fn zeros_are_the_rules() {

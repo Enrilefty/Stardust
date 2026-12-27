@@ -80,7 +80,7 @@ pub struct Report {
 }
 
 /// Entries in each thread's evaluation cache (a power of two).
-const EVAL_CACHE: usize = 1 << 18;
+const EVAL_CACHE: usize = 1 << 19;
 pub struct Searcher {
     pub tt: Arc<Table>,
     /// Extra searchers that share the table, one per extra thread.
