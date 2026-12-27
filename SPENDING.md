@@ -2,13 +2,16 @@
 
 Money for Stardust comes from its community, so every payment is written down here: before it is made as a plan, afterwards with what it really cost and what it bought. Payments are made by the author.
 
-**So far: $10.00 paid in, $9.07 of it used, $0.93 left** (RunPod's own balance, 26 December, 23:15 IST). All three trainings are finished, copied and checked. The machine was deleted the same evening, with the 2.0 billion prepared positions on its disk; preparing them again took 1.9 hours and $0.67 the first time.
+**On 27 December RunPod's balance is $25.93:** $0.93 left from the first run, and $25.00 paid in since. A test of up to $5 starts that evening (plan below).
+
+**The first run: $10.00 paid in, $9.07 of it used, $0.93 left** (RunPod's own balance, 26 December, 23:15 IST). All three trainings are finished, copied and checked. The machine was deleted the same evening, with the 2.0 billion prepared positions on its disk; preparing them again took 1.9 hours and $0.67 the first time.
 
 ## Payments
 
 | Date | Paid to | For | Planned | Actual | Result |
 |---|---|---|---:|---:|---|
 | 2026-12-25 | RunPod | Deposit for one RTX 4090 for about 20 hours: Basic, Doubletake and Mentor trained on the same data, Basic for longer | $10.00; about $9.20 of it used | $10.00 paid in; $9.07 used | Three rented machines had cards that could not compute (CUDA error 999) and were deleted within two minutes each; the fourth works, rented 25 December 21:52 IST |
+| 2026-12-27 | RunPod | Deposit; first use: the test of a 10,240-neuron network (plan below) | up to $5.00 of it for the test | $25.00 paid in | running |
 
 Transfer and exchange fees get their own rows. Money left on an account is not spent, but cannot come back from RunPod (its deposits are not refundable), so it is noted under the payment.
 
@@ -29,6 +32,20 @@ The card and its disk cost $0.36 an hour. The split is worked out from the hours
 | Basic, the main network | 10.8 | $3.88 | Error on unseen positions 0.00328 to 0.00308. Games so far: +7.1 ± 11.8 Elo at 60+0.6 (832 games), not yet a proven gain |
 | Doubletake | 6.2 | $2.22 | Error 0.00312 to 0.00298. **Did not give a stronger engine:** −20.0 ± 12.1 Elo against Basic at 60+0.6. An earlier +33.4 at equal positions a move came from repeated games (true margin about ± 37), and it runs about 27% slower on an M2 |
 | Mentor | 6.15 | about $2.21 | Error 0.00253, the lowest of the three, from a random start. **Did not give a stronger engine:** −45.5 ± 17.8 Elo against Basic at 60+0.6 |
+
+## Plan for the 10,240-neuron test
+
+One RTX 4090 at $0.34 an hour with 140 GB of disk, about $0.36 together. Three networks train on the same data, about 1 billion Leela positions from two months, each for 1 billion positions, so that their errors can be compared:
+
+1. 10,240 neurons a side with weights of three bits, two hidden layers and 16 more in gated blocks (RESEARCH-V4.md, branch `v4`);
+2. the same with 4,096 neurons;
+3. today's design: 1,024 neurons, no hidden layers.
+
+How long this takes is not known: nobody has timed the 10,240-neuron training on this card. The script ends all work at $4.60, then leaves 45 minutes to copy the results and stops the machine; RunPod is told to stop it in any case before $5.
+
+What it decides: whether 10,240 or 4,096 neurons earn a longer training. They must reach a clearly lower error than today's design here, and then win games at equal time. Lower error alone is not success.
+
+Tested before paying: all three trainings and the engine check, tiny, on the author's computer; the data and spending-limit parts of the script in free rehearsals with an earlier, smaller network. The whole script with this network was not rehearsed on a graphics card. The author chose to start directly.
 
 ## Plan for the first paid run
 
