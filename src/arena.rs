@@ -89,9 +89,10 @@ impl UciEngine {
         self.send(&match limit {
             Limit::Time(ms) => format!("go movetime {ms}"),
             Limit::Nodes(n) => format!("go nodes {n}"),
-            Limit::Clock(_, inc) => {
+            Limit::Clock(_, inc, per) => {
                 let [w, b] = g.clocks;
-                format!("go wtime {w} btime {b} winc {inc} binc {inc}")
+                let to_go = g.moves_to_go(per).map_or(String::new(), |n| format!(" movestogo {n}"));
+                format!("go wtime {w} btime {b} winc {inc} binc {inc}{to_go}")
             }
         })?;
         let wait = match limit {
@@ -170,8 +171,24 @@ fn parse_score(line: &str) -> Option<Score> {
 pub enum Limit {
     Time(u64),
     Nodes(u64),
-    /// A clock for each side: starting time and increment, in milliseconds.
-    Clock(u64, u64),
+    /// A clock for each side: starting time and increment in milliseconds, and after how
+    /// many moves the starting time is added again (0: never). CCRL plays 40 moves in 15 minutes.
+    Clock(u64, u64, u64),
+}
+
+impl Limit {
+    /// Reads seconds plus increment, such as `60+0.6`, or moves in a time, such as `40/900`.
+    pub fn parse_clock(text: &str) -> Result<Self, String> {
+        let bad = || format!("bad time control: {text}");
+        let (per, rest) = text.split_once('/').unwrap_or(("0", text));
+        let (base, inc) = rest.split_once('+').unwrap_or((rest, "0"));
+        let ms = |x: &str| x.parse::<f64>().map(|s| (s * 1000.0) as u64).map_err(|_| bad());
+        let per = per.parse().map_err(|_| bad())?;
+        if text.contains('/') && per == 0 {
+            return Err(bad());
+        }
+        Ok(Limit::Clock(ms(base)?, ms(inc)?, per))
+    }
 }
 
 pub enum Player {
@@ -191,10 +208,10 @@ impl Player {
                         ..Default::default()
                     },
                     Limit::Nodes(n) => Limits { nodes: Some(n), ..Default::default() },
-                    Limit::Clock(_, inc) => Limits::clock(
+                    Limit::Clock(_, inc, per) => Limits::clock(
                         g.clocks[g.board.stm.idx()],
                         inc,
-                        None,
+                        g.moves_to_go(per),
                         DEFAULT_MOVE_OVERHEAD_MS,
                     ),
                 };
@@ -224,6 +241,13 @@ struct Record {
     clocks: [u64; 2],
 }
 
+impl Record {
+    /// Moves the side to move must still make before its clock gets the starting time again.
+    fn moves_to_go(&self, per: u64) -> Option<u64> {
+        (per > 0).then(|| per - (self.moves.len() / 2) as u64 % per)
+    }
+}
+
 /// Plays one game, white first in `players`. Returns White's result and why,
 /// or None if `on_move` stopped it. A crash or illegal move is an error.
 fn play(
@@ -233,7 +257,7 @@ fn play(
     adjudicate: bool,
     mut on_move: impl FnMut(Move, Option<Score>) -> bool,
 ) -> Result<Option<(f32, &'static str)>, String> {
-    let base = if let Limit::Clock(base, _) = limit { base } else { 0 };
+    let base = if let Limit::Clock(base, ..) = limit { base } else { 0 };
     let mut g =
         Record { start, board: start, keys: Vec::new(), moves: Vec::new(), clocks: [base; 2] };
     let mut decisive = 0;
@@ -250,14 +274,15 @@ fn play(
         let side = g.board.stm;
         let started = Instant::now();
         let (m, score) = players[side.idx()].best(&g, limit)?;
-        if let Limit::Clock(_, inc) = limit {
+        if let Limit::Clock(base, inc, per) = limit {
+            let refill = if g.moves_to_go(per) == Some(1) { base } else { 0 };
             let used = started.elapsed().as_millis() as u64;
             let left = &mut g.clocks[side.idx()];
             // A little slack for the time it takes to pass messages.
-            if used > *left + 50 {
+            if used > *left + 10 {
                 return Ok(Some((f32::from(side == Color::Black), "time forfeit")));
             }
-            *left = left.saturating_sub(used) + inc;
+            *left = left.saturating_sub(used) + inc + refill;
         }
         let score = score.map(|s| s.for_side(side));
         // Both sides must agree for several moves before the game is called.
@@ -339,7 +364,11 @@ fn pgn(
         _ => "1/2-1/2",
     };
     let tc = match limit {
-        Limit::Clock(base, inc) => format!("{}+{}", base as f64 / 1000.0, inc as f64 / 1000.0),
+        Limit::Clock(base, inc, per) => {
+            let per = if per > 0 { format!("{per}/") } else { String::new() };
+            let inc = if inc > 0 { format!("+{}", inc as f64 / 1000.0) } else { String::new() };
+            format!("{per}{}{inc}", base as f64 / 1000.0)
+        }
         Limit::Time(ms) => format!("{}/move", ms as f64 / 1000.0),
         Limit::Nodes(n) => format!("{n} nodes"),
     };
@@ -729,6 +758,23 @@ impl Arena {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_clocks_and_counts_moves_to_go() {
+        assert!(matches!(Limit::parse_clock("60+0.6"), Ok(Limit::Clock(60_000, 600, 0))));
+        assert!(matches!(Limit::parse_clock("40/900"), Ok(Limit::Clock(900_000, 0, 40))));
+        assert!(Limit::parse_clock("0/900").is_err() && Limit::parse_clock("x").is_err());
+        let board = Board::startpos();
+        let mut g =
+            Record { start: board, board, keys: vec![], moves: vec![], clocks: [900_000; 2] };
+        assert_eq!((g.moves_to_go(40), g.moves_to_go(0)), (Some(40), None));
+        g.moves = vec![Move::NONE; 78]; // 39 moves each: White's 40th is next
+        assert_eq!(g.moves_to_go(40), Some(1));
+        g.moves.push(Move::NONE);
+        assert_eq!(g.moves_to_go(40), Some(1)); // and Black's 40th
+        g.moves.push(Move::NONE);
+        assert_eq!(g.moves_to_go(40), Some(40));
+    }
 
     #[test]
     fn reads_scores_and_options() {

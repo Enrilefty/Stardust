@@ -2,7 +2,19 @@
 
 Money for Stardust comes from its community, so every payment is written down here: before it is made as a plan, afterwards with what it really cost and what it bought. Payments are made by the author.
 
-**On 27 December, 23:10 IST, RunPod's balance is $24.54.** It was $25.93 before that evening's test: $0.93 left from the first run and $25.00 paid in since. The test used $1.39; three compact networks are now training for at most $9 more (plan below).
+## Everything so far
+
+As of 28 December 2026, 01:52 IST. Training costs are from RunPod's own balance, the website's from the author.
+
+| For | Spent |
+|---|---:|
+| The website, stardustchess.online | $5.00 |
+| First three big trainings: Basic, Doubletake and Mentor (25 and 26 December) | $9.07 |
+| Test of the networks with three-bit weights, 10,240 and 4,096 neurons (27 December) | $1.39 |
+| Three compact networks, training now (27 and 28 December) | $0.98 so far, at most $9.00 |
+| **Total** | **$16.44 so far, at most $24.46 when the running training ends** |
+
+**Paid in: $40.00**, of which $5.00 for the website and $35.00 to RunPod ($10.00 and $25.00). **Left at RunPod: $23.56.** Not included: Nova's first training on a rented 4-core machine, whose cost is not known yet.
 
 **The first run: $10.00 paid in, $9.07 of it used, $0.93 left** (RunPod's own balance, 26 December, 23:15 IST). All three trainings are finished, copied and checked. The machine was deleted the same evening, with the 2.0 billion prepared positions on its disk; preparing them again took 1.9 hours and $0.67 the first time.
 
@@ -10,9 +22,10 @@ Money for Stardust comes from its community, so every payment is written down he
 
 | Date | Paid to | For | Planned | Actual | Result |
 |---|---|---|---:|---:|---|
+| December 2026 (the address is in use since 7 December) | Not noted | The website, stardustchess.online | not planned here | $5.00 | [stardustchess.online](https://stardustchess.online), where anyone can play Stardust in the browser. Entered on 28 December from the author's word |
 | 2026-12-25 | RunPod | Deposit for one RTX 4090 for about 20 hours: Basic, Doubletake and Mentor trained on the same data, Basic for longer | $10.00; about $9.20 of it used | $10.00 paid in; $9.07 used | Three rented machines had cards that could not compute (CUDA error 999) and were deleted within two minutes each; the fourth works, rented 25 December 21:52 IST |
-| 2026-12-27 | RunPod | Deposit; first use: the test of a 10,240-neuron network (plan below) | up to $10.00 of it for the test | $25.00 paid in; $1.39 used for the test | **Did not give a stronger engine.** The 10,240-neuron network lost to v3's at equal positions (−71 ± 39 Elo) and has 0.3 times Stockfish's speed. Its long training, planned at $3, and those of the two others were cancelled. It did show what training was missing ([EXPERIMENTS.md](EXPERIMENTS.md)) |
-| 2026-12-27 | RunPod | From the same deposit: three compact networks (plan below) | up to $9.00 | running | running |
+| 2026-12-27 | RunPod | Deposit; first use: the test of networks with three-bit weights, 10,240 and 4,096 neurons (plan below) | up to $10.00 of it for the test | $25.00 paid in; $1.39 used for the test | **Did not give a stronger engine.** The 10,240-neuron network lost to v3's at equal positions (−71 ± 39 Elo) and has 0.3 times Stockfish's speed. Its long training, planned at $3, and those of the two others were cancelled. It did show what training was missing ([EXPERIMENTS.md](EXPERIMENTS.md)) |
+| 2026-12-27 | RunPod | From the same deposit: three compact networks (plan below) | up to $9.00 | $0.98 by 28 December, 01:52 IST | Training until about midnight on 28 December. First games against v3's network that morning |
 
 Transfer and exchange fees get their own rows. Money left on an account is not spent, but cannot come back from RunPod (its deposits are not refundable), so it is noted under the payment.
 

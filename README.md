@@ -99,7 +99,7 @@ Stardust speaks [UCI](https://backscattering.de/chess/uci/), so any chess GUI or
 
   ```bash
   cutechess-cli -engine cmd=stardust name=Stardust -engine cmd=stockfish \
-    -each proto=uci tc=60+0.6 option.Hash=256 -rounds 10 -games 2 -repeat -pgnout games.pgn
+    -each proto=uci tc=40/60 option.Hash=256 -rounds 10 -games 2 -repeat -pgnout games.pgn
   ```
 
 - **By hand**: run `stardust`, type `uci`, `position startpos moves e2e4`, `go movetime 1000`.

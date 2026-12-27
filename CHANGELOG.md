@@ -4,6 +4,12 @@ What changed in the engine, newest first. Elo is from matches at 60 s + 0.6 s ag
 
 ## After 2.0.0
 
+### 2026-12-28
+
+- **Better use of a clock with a fixed number of moves, such as CCRL's 40 moves in 15 minutes.** The engine spent about twice as long on moves 36 to 40 as on the first five and left 6 to 7% unused. It now spreads the time evenly and leaves about 1% (one trial game at 40 moves in 20 seconds; its effect on strength is not measured yet). Clocks with an increment are unchanged. Same moves in the benchmark.
+- **Our matches now follow CCRL's conditions**, by default: 40 moves a minute, repeating (`--tc 40/60`; its own clock is `40/900`), level openings, 256 MB of hash, endgame tables for up to five pieces, the AVX2 build and one processor core left free. A side more than 10 ms over its time now loses; before, 50 ms were forgiven.
+- New book `books/natural.txt`: 1,000 lines grown from 50 well-known openings to 6 to 10 moves a side, 946 of them within half a pawn of level by our own evaluation. The book used since 23 December, `varied.txt`, is lopsided on purpose: White is at least half a pawn better in 649 of its 1,000 lines and Black in 162. It stays for tests that need fewer draws. Each opening is played with both colours, so earlier results are not biased towards one side, but they are not comparable with new ones.
+
 ### 2026-12-27
 
 - **A much smaller search tree.** To finish depth 18 Stardust now needs 254,000 positions on average, against 629,000 before and 346,000 for Stockfish 19 (80 positions, one thread; each engine counts depth its own way). The built-in benchmark falls from 662,571 to 233,825. New: a stored result that already proves a move is good enough ends the node; repetitions are seen a move early; one ply less where the score stays flat; no extra ply in check; stronger cuts around the remembered best move; bolder shallow pruning of quiet moves. At equal positions the moves are about as good as before (−0.8 ± 2.0 in expected score per 1,000 moves, 1,500 positions), so **no gain in playing strength is claimed**: the point is room for deeper searches and slower, better networks. Not played in games yet; an earlier, similar tree lost slightly at 60 s + 0.6 s. The old tree: UCI option `Careful`. StarWanderer's search is unchanged.
