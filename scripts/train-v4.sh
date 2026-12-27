@@ -26,6 +26,7 @@ BLOCKS=${BLOCKS:-4}                # gated residual blocks, two layers each
 LEVELS=${LEVELS:-0}                # first-layer weights: 0 ordinary, 3 three bits, 1 three values
 PANELS=${PANELS:-1}                # slices of the first layer, each read by its own hidden neurons
 POOL=${POOL:-1}                    # neighbouring products added up: 1, or 4 with LEVELS 1 or 3
+MID=${MID:--1}                      # a stage of 64 neurons with this many blocks before the last 32 (-1: none)
 LR=${LR:-0.001}
 BATCH=${BATCH:-16384}
 EPOCH=${EPOCH:-250000000}          # between two measurements
@@ -85,7 +86,7 @@ trainer() { # out file, trainer options
 }
 train() { # the same, for the network of the settings above
   local out=$1; shift
-  trainer "$out" --arch nova --hidden "$HIDDEN" --kings "$KINGS" --clash "$CLASH" --l2 "$L2" --blocks "$BLOCKS" --levels "$LEVELS" --panels "$PANELS" --pool "$POOL" "$@"
+  trainer "$out" --arch nova --hidden "$HIDDEN" --kings "$KINGS" --clash "$CLASH" --l2 "$L2" --blocks "$BLOCKS" --levels "$LEVELS" --panels "$PANELS" --pool "$POOL" --mid "$MID" "$@"
 }
 if [ ! -e "$WORK/checks/passed" ]; then
   c=$WORK/checks/try.nnue

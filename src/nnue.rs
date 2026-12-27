@@ -62,7 +62,11 @@ const POOL: usize = 4;
 pub const COUNT_MAGIC: &[u8; 8] = b"SDNNUE11";
 /// Neurons a side in such a network, and in its first hidden layer, at most.
 const COUNT_MAX: usize = 16384;
-const MAX_L2: usize = 128;
+const MAX_L2: usize = 256;
+/// The same with a middle stage, `Funnel`, in the head.
+pub const FUNNEL_MAGIC: &[u8; 8] = b"SDNNUE12";
+/// Neurons in the middle stage.
+const MID: usize = 64;
 const MAX_BLOCKS: usize = 16;
 /// Nova's head: output buckets, and the sizes of its two hidden layers.
 pub const NOVA_BUCKETS: usize = 16;
@@ -393,6 +397,97 @@ pub struct Head {
     /// Neurons in L2: 16, or 32 as two banks. `w2` is [bucket][bank][input][16].
     pub l2: usize,
     pub blocks: Vec<Block>,
+    pub funnel: Option<Funnel>,
+}
+
+/// A head that narrows in steps: the first hidden layer, `MID` neurons with gated layers of their
+/// own, then L3 with its gated layers. Everything but the output is in int8. The output reads all
+/// three stages. `w3` and `b3` of the head are empty; `lower` takes their place.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Funnel {
+    pub upper: Layer,
+    pub mid: Vec<Layer>,
+    pub lower: Layer,
+    pub low: Vec<Layer>,
+}
+
+/// One int8 layer of every bucket, inputs in 127ths, before the clipping. A gated block is one
+/// layer whose outputs are the gates, then the values.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Layer {
+    inputs: usize,
+    outputs: usize,
+    /// [bucket][bank of 16 outputs][input][16]
+    pub weights: Vec<i8>,
+    /// The same for `quads`; empty where the processor lacks the instructions.
+    pub quads: Vec<i8>,
+    pub biases: Vec<f32>,
+}
+
+impl Layer {
+    /// Bytes in a file.
+    fn size(inputs: usize, outputs: usize) -> usize {
+        NOVA_BUCKETS * outputs * (inputs + 4)
+    }
+
+    fn read(data: &[u8], at: &mut usize, inputs: usize, outputs: usize) -> Self {
+        let bytes = &data[*at..][..Self::size(inputs, outputs)];
+        *at += bytes.len();
+        let (weights, biases) = bytes.split_at(NOVA_BUCKETS * inputs * outputs);
+        let weights: Vec<i8> = weights.iter().map(|&w| w as i8).collect();
+        let biases = biases.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+        Layer { inputs, outputs, quads: quads::arrange(&weights), weights, biases }
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        out.extend(self.weights.iter().map(|&w| w as u8));
+        out.extend(self.biases.iter().flat_map(|w| w.to_le_bytes()));
+    }
+
+    #[inline]
+    fn apply(&self, b: usize, x: &[f32], out: &mut [f32]) {
+        let mut q = [0u8; 2 * MAX_L2];
+        let q = &mut q[..self.inputs];
+        q.iter_mut().zip(x).for_each(|(q, x)| *q = (x * QP) as u8);
+        let bank = self.inputs * L2;
+        let biases = &self.biases[b * self.outputs..][..self.outputs];
+        let rows = out[..self.outputs].as_chunks_mut::<L2>().0.iter_mut();
+        for (i, (out, biases)) in rows.zip(biases.as_chunks::<L2>().0).enumerate() {
+            let at = (b * self.outputs / L2 + i) * bank;
+            let y = match self.quads.get(at..at + bank) {
+                Some(w) => quads::sums(q, w),
+                None => sparse_l2(q, &self.weights[at..][..bank]),
+            };
+            for k in 0..L2 {
+                out[k] = y[k] as f32 * (1.0 / (QP * QB as f32)) + biases[k];
+            }
+        }
+    }
+
+    /// z becomes clip(z + clip(gate) * value).
+    #[inline]
+    fn gate(&self, b: usize, z: &mut [f32]) {
+        let mut out = [0f32; 2 * MID];
+        self.apply(b, z, &mut out);
+        let (gates, values) = out[..2 * z.len()].split_at(z.len());
+        for ((z, gate), value) in z.iter_mut().zip(gates).zip(values) {
+            *z = fused(*z, gate.clamp(0.0, 1.0), *value).clamp(0.0, 1.0);
+        }
+    }
+}
+
+impl Funnel {
+    /// The middle stage and L3 from the first hidden layer's activations.
+    fn run(&self, b: usize, d: &[f32]) -> ([f32; MID], [f32; L3]) {
+        let (mut mid, mut low) = ([0f32; MID], [0f32; L3]);
+        self.upper.apply(b, d, &mut mid);
+        mid.iter_mut().for_each(|z| *z = z.clamp(0.0, 1.0));
+        self.mid.iter().for_each(|block| block.gate(b, &mut mid));
+        self.lower.apply(b, &mid, &mut low);
+        low.iter_mut().for_each(|z| *z = z.clamp(0.0, 1.0));
+        self.low.iter().for_each(|block| block.gate(b, &mut low));
+        (mid, low)
+    }
 }
 
 /// Two more layers that change L3's values instead of replacing them:
@@ -472,6 +567,7 @@ impl Head {
             b4,
             l2,
             blocks: Vec::new(),
+            funnel: None,
         }
     }
 }
@@ -531,7 +627,15 @@ impl Network {
             let counts = !self.steps.is_empty();
             let deep = counts || self.panels > 1 || head.l2 != L2 || !head.blocks.is_empty();
             let magic = if clash { CLASH_MAGIC } else { NOVA_MAGIC };
-            let deep_magic = if counts { COUNT_MAGIC } else { DEEP_MAGIC };
+            let deep_magic = match &head.funnel {
+                Some(_) => FUNNEL_MAGIC,
+                None if counts => COUNT_MAGIC,
+                None => DEEP_MAGIC,
+            };
+            let (blocks, mids) = match &head.funnel {
+                Some(f) => (f.low.len(), f.mid.len()),
+                None => (head.blocks.len(), 0),
+            };
             let mut out = if deep { deep_magic } else { magic }.to_vec();
             out.extend((self.hidden as u32).to_le_bytes());
             out.extend(self.kings);
@@ -547,7 +651,7 @@ impl Network {
             };
             out.extend([NOVA_BUCKETS as u8, head.l2 as u8, L3 as u8, l4]);
             if deep {
-                out.extend([head.blocks.len() as u8, self.panels as u8, self.pool as u8, 0]);
+                out.extend([blocks as u8, self.panels as u8, self.pool as u8, mids as u8]);
             }
             for part in [&self.feature_weights[..], &self.feature_biases] {
                 // Counts lie in memory as in the file, two to an i16.
@@ -559,6 +663,10 @@ impl Network {
             let w5 = transposed(&head.w5t, L3, L4);
             for part in [&head.b2, &head.w3, &head.b3, &w5, &head.b5, &head.w4, &head.b4] {
                 out.extend(part.iter().flat_map(|w| w.to_le_bytes()));
+            }
+            if let Some(f) = &head.funnel {
+                let layers = [&f.upper].into_iter().chain(&f.mid).chain([&f.lower]).chain(&f.low);
+                layers.for_each(|layer| layer.write(&mut out));
             }
             for block in &head.blocks {
                 out.extend(block.weights.iter().map(|&w| w as u8));
@@ -578,7 +686,7 @@ impl Network {
 
     pub fn from_bytes(data: &[u8]) -> Result<Self, String> {
         if data.len() >= 8
-            && [NOVA_MAGIC, CLASH_MAGIC, DEEP_MAGIC, COUNT_MAGIC]
+            && [NOVA_MAGIC, CLASH_MAGIC, DEEP_MAGIC, COUNT_MAGIC, FUNNEL_MAGIC]
                 .contains(&data[..8].try_into().unwrap())
         {
             return Self::from_nova_bytes(data);
@@ -696,7 +804,8 @@ impl Network {
             return Err("network file has the wrong length".into());
         }
         let hidden = u32::from_le_bytes(data[8..12].try_into().unwrap()) as usize;
-        let counts = &data[..8] == COUNT_MAGIC;
+        let narrows = &data[..8] == FUNNEL_MAGIC;
+        let counts = narrows || &data[..8] == COUNT_MAGIC;
         let most = if counts { COUNT_MAX } else { NOVA_MAX };
         if hidden == 0 || hidden > most || !hidden.is_multiple_of(16) {
             return Err("unsupported hidden size".into());
@@ -739,13 +848,25 @@ impl Network {
         {
             return Err("unsupported Nova head".into());
         }
+        // The middle stage's blocks, in a byte that is zero without one.
+        let mids = data.get(51).map_or(0, |&n| if narrows { n as usize } else { 0 });
+        if mids > MAX_BLOCKS || (narrows && data[47] > 2) {
+            return Err("unsupported middle stage".into());
+        }
         let rows = FEATURES * king_buckets(&kings);
         let nb = NOVA_BUCKETS;
-        let floats = nb * (l2 + L3 * 2 * l2 + L3 + l4 * (L3 + 1) + 2 * (L3 + 2 * l2) + 2);
+        let outs = L3 + 2 * l2 + if narrows { MID } else { 0 };
+        let l3 = if narrows { 0 } else { L3 };
+        let floats = nb * (l2 + l3 * 2 * l2 + l3 + l4 * (L3 + 1) + 2 * outs + 2);
+        let stages = if narrows {
+            Layer::size(2 * l2, MID) + mids * Layer::size(MID, 2 * MID) + Layer::size(MID, L3)
+        } else {
+            0
+        };
         let start = if deep { 52 } else { 48 };
         let block = nb * 2 * L3 * (L3 + 4);
         let first = if counts { (rows + 2) * hidden } else { 2 * (rows + 1) * hidden };
-        if data.len() != start + first + nb * products * l2 + floats * 4 + blocks * block {
+        if data.len() != start + first + nb * products * l2 + floats * 4 + stages + blocks * block {
             return Err("network file has the wrong length".into());
         }
         let (weights, rest) =
@@ -776,12 +897,19 @@ impl Network {
             v
         };
         let b2 = f32s(nb * l2);
-        let w3 = f32s(nb * L3 * 2 * l2);
-        let b3 = f32s(nb * L3);
+        let w3 = f32s(nb * l3 * 2 * l2);
+        let b3 = f32s(nb * l3);
         let third = [f32s(nb * l4 * L3), f32s(nb * l4)];
-        let w4 = f32s(nb * 2 * (L3 + 2 * l2));
+        let w4 = f32s(nb * 2 * outs);
         let b4 = f32s(nb * 2);
         let mut head = Head::new(w2, [b2, w3, b3], third, [w4, b4]);
+        if narrows {
+            let upper = Layer::read(data, &mut at, 2 * l2, MID);
+            let mid = (0..mids).map(|_| Layer::read(data, &mut at, MID, 2 * MID)).collect();
+            let lower = Layer::read(data, &mut at, MID, L3);
+            let low = (0..blocks).map(|_| Layer::read(data, &mut at, L3, 2 * L3)).collect();
+            head.funnel = Some(Funnel { upper, mid, lower, low });
+        }
         for part in data[at..].chunks_exact(block) {
             let (weights, biases) = part.split_at(nb * 2 * L3 * L3);
             head.blocks.push(Block::new(
@@ -1184,6 +1312,18 @@ impl Network {
             }
         }
         let d = &mut d[..2 * l2];
+        if let Some(funnel) = &head.funnel {
+            let (mid, low) = funnel.run(b, d);
+            let n = L3 + MID + 2 * l2;
+            let out = |o: usize| {
+                let (wz, rest) = head.w4[(b * 2 + o) * n..][..n].split_at(L3);
+                let (wm, wd) = rest.split_at(MID);
+                let sum = dot(wz, &low) + dot(wm, &mid) + dot(wd, d) + head.b4[b * 2 + o];
+                (sum * SCALE as f32).round() as i32
+            };
+            let score = out(0).clamp(-MAX_EVAL, MAX_EVAL);
+            return Eval { score, uncertainty: out(1).clamp(0, 400) };
+        }
         let scales = tide.and_then(|t| t.scales);
         if let Some(s) = scales {
             d.iter_mut().zip(s).for_each(|(d, s)| *d *= s);
@@ -1223,6 +1363,18 @@ impl Network {
         };
         Eval { score: out(0).clamp(-MAX_EVAL, MAX_EVAL), uncertainty: out(1).clamp(0, 400) }
     }
+}
+
+/// The sum of the products, in eight lanes; both lengths are multiples of eight.
+#[inline]
+fn dot(w: &[f32], x: &[f32]) -> f32 {
+    let mut lanes = [0f32; 8];
+    for (w, x) in w.as_chunks::<8>().0.iter().zip(x.as_chunks::<8>().0) {
+        for i in 0..8 {
+            lanes[i] = fused(lanes[i], w[i], x[i]);
+        }
+    }
+    lanes.iter().sum()
 }
 
 /// `sum + a * b`, in one instruction where the processor surely has it.
@@ -1856,6 +2008,67 @@ pub(crate) mod tests {
                 (net.output_biases, net.output_bytes) = (Vec::new(), Vec::new());
                 check_nova_file(net);
             }
+        }
+    }
+
+    /// A narrowing head: files, and the stages against the plain formula.
+    #[test]
+    fn funnel_heads_round_trip_and_match_the_formula() {
+        let mut rng = Rng(37);
+        let (h, l2, panels) = (512, 64, 2);
+        let mut net = random_count(h, panels, l2, Clash::Half, POOL);
+        net.output_weights = Aligned::default();
+        (net.output_biases, net.output_bytes) = (Vec::new(), Vec::new());
+        let mut layer = |inputs: usize, outputs: usize| {
+            let mut f = |n: usize| -> Vec<f32> {
+                (0..n).map(|_| rng.below(2000) as f32 / 1000.0 - 1.0).collect()
+            };
+            let weights = f(NOVA_BUCKETS * inputs * outputs);
+            let weights: Vec<i8> = weights.iter().map(|x| (x * 30.0) as i8).collect();
+            let quads = quads::arrange(&weights);
+            Layer { inputs, outputs, weights, quads, biases: f(NOVA_BUCKETS * outputs) }
+        };
+        let upper = layer(2 * l2, MID);
+        let mid = vec![layer(MID, 2 * MID), layer(MID, 2 * MID)];
+        let lower = layer(MID, L3);
+        let funnel = Funnel { upper, mid, lower, low: vec![layer(L3, 2 * L3)] };
+        let head = net.head.as_mut().unwrap();
+        head.blocks.clear();
+        (head.w3, head.b3, head.w3t) = (Vec::new(), Vec::new(), Vec::new());
+        let n = NOVA_BUCKETS * 2 * (L3 + MID + 2 * l2);
+        head.w4 = (0..n).map(|i| (i * 7919 % 200) as f32 / 400.0 - 0.25).collect();
+        head.funnel = Some(funnel.clone());
+        check_nova_file(net);
+
+        let plain = |l: &Layer, b: usize, x: &[f32]| -> Vec<f32> {
+            let sum = |k: usize| -> f32 {
+                let row = |j: usize| {
+                    let at = ((b * l.outputs + k) / L2 * l.inputs + j) * L2 + k % L2;
+                    l.weights[at] as f32 / QB as f32 * (x[j] * QP).floor() / QP
+                };
+                (0..l.inputs).map(row).sum::<f32>() + l.biases[b * l.outputs + k]
+            };
+            (0..l.outputs).map(sum).collect()
+        };
+        let clip = |v: Vec<f32>| v.iter().map(|x| x.clamp(0.0, 1.0)).collect::<Vec<f32>>();
+        let gated = |l: &Layer, b: usize, z: &[f32]| {
+            let y = plain(l, b, z);
+            let n = z.len();
+            clip((0..n).map(|k| z[k] + y[k].clamp(0.0, 1.0) * y[n + k]).collect())
+        };
+        for b in 0..NOVA_BUCKETS {
+            let d: Vec<f32> = (0..2 * l2).map(|i| ((i * 31 + b) % 101) as f32 / 100.0).collect();
+            let (mid, low) = funnel.run(b, &d);
+            let mut z = clip(plain(&funnel.upper, b, &d));
+            for l in &funnel.mid {
+                z = gated(l, b, &z);
+            }
+            let mut y = clip(plain(&funnel.lower, b, &z));
+            for l in &funnel.low {
+                y = gated(l, b, &y);
+            }
+            let close = |a: &[f32], b: &[f32]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.05);
+            assert!(close(&mid, &z) && close(&low, &y));
         }
     }
 

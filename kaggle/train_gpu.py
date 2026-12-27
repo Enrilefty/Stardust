@@ -54,6 +54,7 @@ FLAT = [0] * 32
 # Must match NOVA_KINGS in src/nnue.rs.
 NOVA_KINGS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 13, 13] + [14, 14, 15, 15] * 4
 NOVA_BUCKETS, NOVA_L2, NOVA_L3 = 16, 16, 32
+MID = 64  # neurons in the middle stage of a narrowing head
 NOVA_QP = 127  # the pairwise product's int8 scale in the engine
 PACKED = True  # feature lists of 32 pieces, not 64 squares; the sums are the same
 STREAM_CHUNK, STREAM_MIX = 4096, 2048  # --stream: positions per chunk, chunks mixed (8M a block)
@@ -204,7 +205,7 @@ class Nova(torch.nn.Module):
     """L1 (factorised king buckets) -> pairwise product -> per-bucket deep head
     with a skip connection, two outputs: score and its expected error."""
 
-    def __init__(self, hidden, kings, l4=0, clash=0, blocks=0, levels=0, panels=1, pool=1):
+    def __init__(self, hidden, kings, l4=0, clash=0, blocks=0, levels=0, panels=1, pool=1, mid=-1):
         super().__init__()
         self.levels = levels  # first-layer weights are whole steps from -levels to levels (0: not limited)
         self.blocks = blocks  # layers in pairs that add to L3's values: clip(s + clip(U s + b) * (V s + c))
@@ -224,6 +225,12 @@ class Nova(torch.nn.Module):
             self.layers += ("levels", levels)
         if panels > 1 or pool > 1:
             self.layers += ("panels", panels, "pool", pool)
+        # A middle stage of 64 neurons with `mid` gated blocks of its own, between L2 and L3 (-1: none).
+        self.mid = mid
+        if mid >= 0:
+            self.layers += ("mid", mid)
+            if not 0 < levels <= 3 or l4:
+                raise SystemExit("--mid needs --levels 1 or 3 and no --l4")
         self.rows = (max(kings) + 1) * FEATURES
         self.ft = torch.nn.Parameter(torch.zeros(self.rows + 1, hidden))
         self.factor = torch.nn.Parameter((torch.rand(FEATURES + 1, hidden) - 0.5) * 0.2)
@@ -235,13 +242,22 @@ class Nova(torch.nn.Module):
         nb, l2, l3 = NOVA_BUCKETS, NOVA_L2, NOVA_L3
         r = lambda *n: torch.nn.Parameter((torch.rand(*n) - 0.5) * 2 / math.sqrt(n[-1]))
         self.w2, self.b2 = r(nb, l2, self.products), torch.nn.Parameter(torch.full((nb, l2), START))
-        self.w3, self.b3 = r(nb, l3, 2 * l2), torch.nn.Parameter(torch.full((nb, l3), START))
+        m = MID if mid >= 0 else 0
+        self.w3, self.b3 = r(nb, l3, m or 2 * l2), torch.nn.Parameter(torch.full((nb, l3), START))
+        if m:
+            self.wa, self.ba = r(nb, m, 2 * l2), torch.nn.Parameter(torch.full((nb, m), START))
+            with torch.no_grad():  # nearer the middle of the range, so that all neurons start in it
+                self.wa *= 0.5
+                self.w3 *= 0.5
+        if mid > 0:
+            self.mu, self.mbu = r(mid, nb, m, m), torch.nn.Parameter(torch.full((mid, nb, m), 0.5))
+            self.mv, self.mbv = (torch.nn.Parameter(torch.zeros(mid, nb, *n)) for n in ((m, m), (m,)))
         if l4:  # a third hidden layer, between L3 and the output
             self.w5, self.b5 = r(nb, l4, l3), torch.nn.Parameter(torch.full((nb, l4), START))
         if blocks:  # the value halves start at zero: a block adds nothing until it has learned to
             self.wu, self.bu = r(blocks, nb, l3, l3), torch.nn.Parameter(torch.full((blocks, nb, l3), 0.5))
             self.wv, self.bv = (torch.nn.Parameter(torch.zeros(blocks, nb, *n)) for n in ((l3, l3), (l3,)))
-        self.w4, self.b4 = r(nb, 2, (l4 or l3) + 2 * l2), torch.nn.Parameter(torch.zeros(nb, 2))
+        self.w4, self.b4 = r(nb, 2, (l4 or l3) + m + 2 * l2), torch.nn.Parameter(torch.zeros(nb, 2))
         self.zero_padding()
 
     zero_padding = Net.zero_padding
@@ -277,7 +293,8 @@ class Nova(torch.nn.Module):
 
     def clamp_weights(self):
         with torch.no_grad():
-            for t in (self.ft, self.factor, self.fb, self.w2, *((self.wu, self.wv) if self.blocks else ())):
+            for t in (self.ft, self.factor, self.fb, self.w2, *((self.wu, self.wv) if self.blocks else ()),
+                      *((self.wa, self.w3) if self.mid >= 0 else ()), *((self.mu, self.mv) if self.mid > 0 else ())):
                 t.clamp_(-LIMIT, LIMIT)
 
     def forward(self, own_b, opp_b, own, opp, bucket):
@@ -318,22 +335,45 @@ class Nova(torch.nn.Module):
         c = clip(y)
         self.awake = awake(c, bucket), None
         d = torch.cat([c, c * c], 1)
-        z = clip(torch.bmm(self.w3[bucket], d.unsqueeze(2)).squeeze(2) + self.b3[bucket])
+        grid = lambda x: x + (torch.floor(x.clamp(0, 1) * NOVA_QP) / NOVA_QP - x).detach()  # what the engine multiplies
+        rows = torch.arange(n, device=y.device)
+
+        def layer(w, b, x):  # every bucket's neurons, then the right bucket's: far less memory than a copy of its weights a position
+            return (x @ w.flatten(0, 1).t() + b.flatten()).view(n, NOVA_BUCKETS, -1)[rows, bucket]
+
+
+        def gated(z, u, bu, v, bv):
+            u, v = self.stored(u), self.stored(v)
+            for i in range(len(u)):
+                q = grid(z)
+                z = clip(z + clip(layer(u[i], bu[i], q)) * layer(v[i], bv[i], q))
+            return z
+
+        seen = d
+        if self.mid >= 0:
+            z = clip(layer(self.stored(self.wa), self.ba, grid(d)))
+            self.awake_mid = awake(z, bucket)
+            if self.mid:
+                z = gated(z, self.mu, self.mbu, self.mv, self.mbv)
+            seen = torch.cat([z, d], 1)
+            z = clip(layer(self.stored(self.w3), self.b3, grid(z)))
+        else:
+            z = clip(layer(self.w3, self.b3, d))
         if self.l4:
-            z = clip(torch.bmm(self.w5[bucket], z.unsqueeze(2)).squeeze(2) + self.b5[bucket])
+            z = clip(layer(self.w5, self.b5, z))
         self.values = c.detach(), z.detach()
         self.awake = self.awake[0], awake(z, bucket)
-        wu, wv = (self.stored(self.wu), self.stored(self.wv)) if self.blocks else (None, None)
-        for i in range(self.blocks):
-            q = z + (torch.floor(z.clamp(0, 1) * NOVA_QP) / NOVA_QP - z).detach()  # what the engine multiplies
-            g = clip(torch.bmm(wu[i][bucket], q.unsqueeze(2)).squeeze(2) + self.bu[i][bucket])
-            z = clip(z + g * (torch.bmm(wv[i][bucket], q.unsqueeze(2)).squeeze(2) + self.bv[i][bucket]))
+        if self.blocks:
+            z = gated(z, self.wu, self.bu, self.wv, self.bv)
+        d = seen
         out = torch.bmm(self.w4[bucket], torch.cat([z, d], 1).unsqueeze(2)).squeeze(2) + self.b4[bucket]
         self.busy = (act > 0).float().mean().detach()  # share of L2's inputs the engine must visit
         return out[:, 0], out[:, 1]
 
 
 def head_floats(net):
+    if getattr(net, "mid", -1) >= 0:  # the middle stage keeps w3 with the other small integers
+        return [net.b2, net.w4, net.b4]
     third = (net.w5, net.b5) if getattr(net, "l4", 0) else ()
     return [net.b2, net.w3, net.b3, *third, net.w4, net.b4]
 
@@ -343,11 +383,19 @@ def banked(w):
     return w.unflatten(1, (-1, 16) if w.shape[1] % 16 == 0 else (1, w.shape[1])).permute(0, 1, 3, 2)
 
 
+def funnel_layers(net):
+    """(weights, biases) of the int8 layers after L2 in the order of an SDNNUE12 file. A block's gates come before its values."""
+    pair = lambda u, bu, v, bv, n: [((u[i], v[i]), (bu[i], bv[i])) for i in range(n)]
+    return ([((net.wa,), (net.ba,))] + (pair(net.mu, net.mbu, net.mv, net.mbv, net.mid) if net.mid else []) + [((net.w3,), (net.b3,))]
+            + (pair(net.wu, net.bu, net.wv, net.bv, net.blocks) if net.blocks else []))
+
+
 def save_nova(net, path):
     f32 = lambda t: t.detach().float().cpu().numpy().astype("<f4").tobytes()
     clash, blocks, l2 = getattr(net, "clash", 0), getattr(net, "blocks", 0), net.w2.shape[1]
     panels, pool, counts = getattr(net, "panels", 1), getattr(net, "pool", 1), 0 < getattr(net, "levels", 0) <= 3
     deep = blocks > 0 or l2 != 16 or panels > 1 or counts
+    mid = getattr(net, "mid", -1)
     i8 = lambda w: rounded(banked(w.detach()).clamp(-LIMIT, LIMIT), QB).astype("<i1").tobytes()
     if counts:  # whole steps, sums in a byte
         step, size = net.stored_step()
@@ -356,10 +404,13 @@ def save_nova(net, path):
     else:
         first = [rounded(net.merged().clamp(-LIMIT, LIMIT), QA).astype("<i2").tobytes(),
                  rounded((net.bias() if hasattr(net, "bias") else net.fb).clamp(-LIMIT, LIMIT), QA).astype("<i2").tobytes()]
-    parts = [b"SDNNUE11" if counts else b"SDNNUE10" if deep else b"SDNNUE09" if clash else b"SDNNUE05", struct.pack("<I", net.h), bytes(net.kings),
-             bytes([NOVA_BUCKETS, l2, NOVA_L3, clash or getattr(net, "l4", 0)]), bytes([blocks, panels, pool, 0]) if deep else b"",
+    parts = [b"SDNNUE12" if mid >= 0 else b"SDNNUE11" if counts else b"SDNNUE10" if deep else b"SDNNUE09" if clash else b"SDNNUE05", struct.pack("<I", net.h), bytes(net.kings),
+             bytes([NOVA_BUCKETS, l2, NOVA_L3, clash or getattr(net, "l4", 0)]), bytes([blocks, panels, pool, max(mid, 0)]) if deep else b"",
              *first, i8(net.w2), *map(f32, head_floats(net))]
-    for i in range(blocks):
+    if mid >= 0:
+        for w, b in funnel_layers(net):
+            parts += [i8(torch.cat(w, 1)), f32(torch.cat(b, 1))]
+    for i in range(blocks if mid < 0 else 0):
         parts += [i8(torch.cat([net.wu[i], net.wv[i]], 1)), f32(torch.cat([net.bu[i], net.bv[i]], 1))]
     with open(path, "wb") as f:
         f.write(b"".join(parts))
@@ -392,11 +443,12 @@ def load_nova(net, path):
     dev = net.fb.device
     t = lambda a, q: torch.tensor(a.astype(np.float32) / q, device=dev)
     clash = getattr(net, "clash", 0)
-    if magic in (b"SDNNUE05", b"SDNNUE09", b"SDNNUE10", b"SDNNUE11"):
-        counts = magic == b"SDNNUE11"
+    if magic in (b"SDNNUE05", b"SDNNUE09", b"SDNNUE10", b"SDNNUE11", b"SDNNUE12"):
+        counts = magic in (b"SDNNUE11", b"SDNNUE12")
+        mid = data[51] if magic == b"SDNNUE12" else -1
         deep = counts or magic == b"SDNNUE10"
         if list(data[12:44]) != net.kings or tuple(data[44:48]) != (NOVA_BUCKETS, NOVA_L2, NOVA_L3, clash or net.l4) or (not deep and (magic[7:] == b"9") != bool(clash)) or (data[48] if deep else 0) != getattr(net, "blocks", 0) \
-                or ((max(data[49], 1), max(data[50], 1)) if deep else (1, 1)) != (getattr(net, "panels", 1), getattr(net, "pool", 1)):
+                or ((max(data[49], 1), max(data[50], 1)) if deep else (1, 1)) != (getattr(net, "panels", 1), getattr(net, "pool", 1)) or mid != getattr(net, "mid", -1):
             raise SystemExit(f"{path} has a different king layout or head")
         at = 52 if deep else 48
         shorts = np.frombuffer(data, dtype="<i1" if counts else "<i2", count=net.rows * h + h, offset=at)
@@ -421,7 +473,17 @@ def load_nova(net, path):
             for p in head_floats(net):
                 p.copy_(torch.tensor(floats[k : k + p.numel()].copy(), device=dev).reshape(p.shape))
                 k += p.numel()
-            for i in range(getattr(net, "blocks", 0)):
+            for w, b in funnel_layers(net) if mid >= 0 else ():
+                outs, reads = sum(x.shape[1] for x in w), w[0].shape[2]
+                stored = t(np.frombuffer(data, dtype="<i1", count=NOVA_BUCKETS * outs * reads, offset=at), QB).reshape(NOVA_BUCKETS, -1, reads, 16)
+                at += NOVA_BUCKETS * outs * reads
+                bias = torch.tensor(np.frombuffer(data, dtype="<f4", count=NOVA_BUCKETS * outs, offset=at).copy(), device=dev).reshape(NOVA_BUCKETS, outs)
+                at += 4 * NOVA_BUCKETS * outs
+                for to, x in zip(w, stored.permute(0, 1, 3, 2).flatten(1, 2).split(w[0].shape[1], 1)):
+                    to.copy_(x)
+                for to, x in zip(b, bias.split(b[0].shape[1], 1)):
+                    to.copy_(x)
+            for i in range(getattr(net, "blocks", 0) if mid < 0 else 0):
                 n, l3 = NOVA_BUCKETS, NOVA_L3
                 w = t(np.frombuffer(data, dtype="<i1", count=2 * n * l3 * l3, offset=at), QB)
                 b = np.frombuffer(data, dtype="<f4", count=2 * n * l3, offset=at + 2 * n * l3 * l3)
@@ -1026,6 +1088,7 @@ def main():
                     help="nova: the SDNNUE05 network of ARCHITECTURE.md; doubletake: SDNNUE07, DOUBLETAKE.md; "
                          "mentor: the transformer of MENTOR.md, --hidden 128, 256 or 384 wide")
     ap.add_argument("--levels", type=int, default=0, help="nova, flat: first-layer weights in whole steps from -N to N (1: three values, 3: three bits, both with sums in a byte; 127: a byte a weight)")
+    ap.add_argument("--mid", type=int, default=-1, help="nova with --levels 1 or 3: a stage of 64 neurons with this many gated blocks between the first hidden layer and the last (-1: none)")
     ap.add_argument("--width-lr", type=int, default=1, help="nova: smaller steps for first layers wider than 1,024 a panel (0: the same steps)")
     ap.add_argument("--panels", type=int, default=1, help="nova: slices of the first layer; each bank of 16 --l2 neurons reads only its own")
     ap.add_argument("--pool", type=int, default=1, choices=[1, 4], help="nova with --levels 1 or 3: neighbouring products added up into one input of the next layer")
@@ -1168,7 +1231,7 @@ def main():
 
     layout = FLAT if args.kings == "flat" else NOVA_KINGS if NOVA else KING_LAYOUT
     kings = torch.tensor(layout, device=dev)
-    layers = (("nova", args.l4) if args.l4 else ("nova",)) + (("clash", args.clash) if args.clash else ()) + (("blocks", args.blocks) if args.blocks else ()) + (("levels", args.levels) if args.levels else ()) + (("panels", args.panels, "pool", args.pool) if args.panels > 1 or args.pool > 1 else ()) if NOVA else tuple(int(x) for x in args.layers.split(",") if x)
+    layers = (("nova", args.l4) if args.l4 else ("nova",)) + (("clash", args.clash) if args.clash else ()) + (("blocks", args.blocks) if args.blocks else ()) + (("levels", args.levels) if args.levels else ()) + (("panels", args.panels, "pool", args.pool) if args.panels > 1 or args.pool > 1 else ()) + (("mid", args.mid) if args.mid >= 0 else ()) if NOVA else tuple(int(x) for x in args.layers.split(",") if x)
     double = args.arch == "doubletake"
     if MENTOR:
         if args.init:
@@ -1188,7 +1251,7 @@ def main():
                    "scales" in args.writes, args.sees).to(dev)
         layers = net.layers
     else:
-        net = (Nova(args.hidden, layout, args.l4, args.clash, args.blocks, args.levels, args.panels, args.pool) if NOVA else Net(args.hidden, layout, layers)).to(dev)
+        net = (Nova(args.hidden, layout, args.l4, args.clash, args.blocks, args.levels, args.panels, args.pool, args.mid) if NOVA else Net(args.hidden, layout, layers)).to(dev)
     if args.init:
         (load_doubletake if double else load_nova if NOVA else load_network)(net, args.init)
     # A neuron of the next layer adds up all neurons it reads, so with more of them the same steps move it
