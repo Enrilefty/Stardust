@@ -363,6 +363,8 @@ class Nova(torch.nn.Module):
 
         if self.levels:
             weights, bias = self.in_steps()
+        if BIG:  # own and shared rows added once a step, not once a piece: a third fewer lookups
+            table = torch.cat([(self.ft[:-1].view(-1, FEATURES, self.h) + self.factor[:-1]).flatten(0, 1), self.ft[-1:]])
         def slices(x):  # [position][panel][neuron], low and high half
             x = x.unflatten(1, (self.panels, -1))
             return x.split(half // self.panels, 2)
@@ -372,8 +374,11 @@ class Nova(torch.nn.Module):
                 # With one king bucket there are 768 inputs: one matrix product is many times faster than adding rows.
                 on = torch.zeros(len(idx_b), self.rows + 1, device=idx_b.device).scatter_(1, idx_b, 1.0)
                 return slices((on[:, : self.rows] @ weights + bias).clamp(0, 1))
-            x = (F.embedding_bag(idx_b, self.ft, mode="sum", padding_idx=self.rows)
-                 + F.embedding_bag(idx, self.factor, mode="sum", padding_idx=FEATURES) + self.fb)
+            if BIG:
+                x = F.embedding_bag(idx_b, table, mode="sum", padding_idx=self.rows) + self.fb
+            else:
+                x = (F.embedding_bag(idx_b, self.ft, mode="sum", padding_idx=self.rows)
+                     + F.embedding_bag(idx, self.factor, mode="sum", padding_idx=FEATURES) + self.fb)
             if attacks is not None:
                 x = x + F.embedding_bag(attacks[0], self.pairs, attacks[1].to(attacks[0].dtype), mode="sum")
             return slices(x.clamp(0, 1))
