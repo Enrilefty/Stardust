@@ -40,15 +40,19 @@ impl Evaluator {
             Evaluator::Nnue(net) => net.evaluate_with(acc, board, tide),
         }
     }
-    /// The score without the uncertainty, which is cheaper.
-    pub fn score(&self, board: &Board, acc: &Accumulator, tide: &mut TideCache) -> i32 {
+    /// The score, without the uncertainty (`UNKNOWN`) where leaving it out is cheaper.
+    pub fn score(&self, board: &Board, acc: &Accumulator, tide: &mut TideCache) -> Eval {
         match self {
-            Evaluator::Classic => classic(board).score,
-            Evaluator::Nnue(net) if net.tide.is_some() => net.evaluate_with(acc, board, tide).score,
-            Evaluator::Nnue(net) => net.score(acc, board),
+            Evaluator::Nnue(net) if net.head.is_none() => {
+                Eval { score: net.score(acc, board), uncertainty: UNKNOWN }
+            }
+            _ => self.evaluate(board, acc, tide),
         }
     }
 }
+
+/// The uncertainty of an evaluation that did not work it out.
+pub const UNKNOWN: i32 = -1;
 
 const MG_VALUE: [i32; 6] = [85, 330, 350, 490, 1000, 0];
 const EG_VALUE: [i32; 6] = [115, 300, 325, 540, 960, 0];
