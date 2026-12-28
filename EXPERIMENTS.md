@@ -20,7 +20,7 @@ The v5 network ([design](https://github.com/farilyaz/Stardust/blob/attack-pairs/
 
 Level at equal positions, clearly behind on a clock: v5 searched about 0.8 million positions a second there against 2.1 million, and 3 to 4 plies less deep. The 1.33 billion copy scored +53 =37 -30 (+67 ± 51) against the compact network of v4 at equal positions.
 
-**Against ten rated engines.** The 2.5 billion copy, 2 minutes + 1 second (CCRL Blitz's clock, not adjusted to this processor), one thread, 256 MB, five-piece tables, level openings with both colours, ten games each:
+**Against ten rated engines.** The 2.5 billion copy, 2 minutes + 1 second (CCRL Blitz's clock, not adjusted to this processor), one thread, 256 MB, five-piece tables, the same five openings with both colours, ten games each:
 
 | Opponent | CCRL Blitz | CCRL 40/15 | v5 |
 |---|---:|---:|---|
@@ -35,7 +35,11 @@ Level at equal positions, clearly behind on a clock: v5 searched about 0.8 milli
 | Marvin 6.3.0 | 3459 | 3403 | +3 =7 -0 |
 | Rice 7.0.0 (without tables) | 3483 | 3399 | +1 =9 -0 |
 
-43.5 of 100 points. The CCRL Blitz rating that fits best is 3570, with a 95% range of 3533 to 3607 from chance alone. This is an estimate, not a CCRL rating: other hardware, other openings, few games. Koivisto needed a one-byte fix for a crash with a table path.
+43.5 of 100 points. The CCRL Blitz rating that fits best is 3570, with a 95% range of 3533 to 3607 from chance alone. This is an estimate, not a CCRL rating: other hardware, other openings, few games. Every opponent got the same five openings, and Stockfish 19 scores one of them 1.3 pawns and another 0.7 pawns better for White, so they were not all level. Each opening alone gives 3543 to 3601.
+
+What the games show: v5 made 27.5 of 50 points as White and 16 of 50 as Black, and 21 of its 26 losses came as Black. In none of the 61 draws did it score itself 1.5 pawns ahead twice in a row, while in 12 the opponent did: the draws were mostly level games or ones it saved, not wins it let slip. In losses it reached a score of 1 pawn 12 moves later than the opponent, but in wins as well, so that is mostly the smaller scale of its scores and not blindness. In the games whose logs match move for move (54), its median search was about 1.1 million positions in the first 20 moves against 3.6 million for the opponents, in the same 3.9 seconds.
+
+ Koivisto needed a one-byte fix for a crash with a table path.
 
 **What costs v5 its speed.** All its new inputs together make the same search take 2.6 times as long on this PC. Keeping their rows in the fastest memory changed nothing (2.60 to 2.58), so it is computing, not waiting. Asking the processor early for every line of a row cost more than it saved: asking for the first line only takes 8% less time. A quicker way to find the changed rows gave another 4 to 8%.
 
