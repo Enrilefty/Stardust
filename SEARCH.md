@@ -204,6 +204,27 @@ The moves say something else. 1,000 positions; the change in expected score per 
 
 At equal positions Stockfish picks better moves by both judges. At equal time it is ahead by its own judge and not clearly by ours. **So the reported depth is not a measure of who searches better**, and being ahead in it is not being ahead of Stockfish. This does not yet say how much is the search and how much the network. Stockfish is used here to compare only, never to tune.
 
+### Search or network? Mostly the network
+
+A private copy of Stockfish 19 was given **our** network in place of its own, so that both searches see the same evaluation (our scores ×4.9 to match its units; its complexity and material scaling left out). Measuring only: nothing from it is in this repository. Same 1,000 positions, against our main search at the same number of positions:
+
+| Positions a move | Judge | Stockfish's search, our network | Stockfish's search, its own network |
+|---|---|---:|---:|
+| 6,000 | ours | +7.6 ± 5.3 | +14.9 ± 6.0 |
+| 6,000 | Stockfish | +9.4 ± 6.1 | +19.1 ± 6.4 |
+| 25,000 | ours | +2.4 ± 4.0 | +10.4 ± 4.6 |
+| 25,000 | Stockfish | +2.5 ± 4.2 | +14.4 ± 4.6 |
+| 100,000 | ours | +1.5 ± 3.7 | +6.3 ± 3.8 |
+| 100,000 | Stockfish | +3.3 ± 3.6 | +11.4 ± 3.5 |
+
+The last column is the same private build with its own network; the ordinary Stockfish scores about the same. **With the same network, Stockfish's search is clearly better than ours only at 6,000 positions a move**; from 25,000 no difference is seen, though one of up to about 6 is not excluded. Most of the distance comes from the network. Its search is tuned to its own network, so ours may be flattered here.
+
+The evaluations alone, without search, on the 946 positions not in check: Stockfish's predicts even our own 400,000-position search better than ours does (error 0.115 against 0.149 in expected score). In positions whose best move is quiet the distance is small (0.095 against 0.107); it is widest where something can be taken.
+
+### Skipped answers to threats (branch `search-lab-3`, under test)
+
+With few plies left, quiet moves were skipped by count before anything had been found that holds the position, so an attacked queen was "lost" because no retreat was tried. In 211 of 1,000 positions the score at depth 2 was more than 150 centipawns off (Stockfish: 124), and the moves at depth 4 were no better than at depth 1. The remedy: skip only once a move scores within 50 centipawns of the evaluation, order retreats of attacked pieces first, and never report less than the evaluation because of skipped moves. Score error against our 400,000-position search, ×1000: 184 → 93 at 1,000 positions, 99 → 73 at 6,000, 66 → 57 at 25,000; depth 18 for ×0.89 ± 9% of the positions. The moves gain less: +4.5 ± 5.3 at 6,000, +2.1 ± 4.0 at 25,000, +0.1 ± 3.1 at 100,000 (our judge). A check on 8,000 positions decides.
+
 ## Speeding up the network update (28 December, no gain)
 
 Bringing the network's first layer up to date takes about 36% of all time, more than any other part. It is already done only when a score is needed, 0.60 times a position in the benchmark (140,000 updates for 233,825 positions). Measured on an M2:
