@@ -64,8 +64,7 @@ These are not CCRL ratings. The ranges cover chance only, not the choice of open
 | 27 Dec | 10,240 and 4,096 neurons, three-bit weights | RunPod, RTX 4090 | 1 billion each | $1.39 | too slow, and weaker at equal positions |
 | 27 and 28 Dec | Three compact networks (version 4) | RunPod, RTX 4090 | about 14 hours side by side | about $4.90 | weaker on a clock; ended |
 | 28 Dec | **v5** | the same machine | 10 billion, finished at 19:17 IST | inside the same $9 | error on unseen positions 0.00539 at 0.8 billion, 0.00486 at 5.2 billion, 0.00473 at 10 billion; 3633 on our CCRL Blitz estimate |
-| 28 and 29 Dec, running | v5 goes on | the same machine | finishes at 20 billion, then on to 30 billion | inside the $15 limit | each finished network plays the one before it and the rated engines |
-| 28 and 29 Dec, next | v5 again from nothing, slower | the same machine | 10 billion | inside the $15 limit | peak learning rate 0.0005 instead of 0.0014, rising over the first 5%; the question is whether our steps were too large |
+| 28 to 30 Dec, running | v5 goes on | the same machine | finishes at 20 billion, then with smaller steps to 50 billion and on to 100 billion | planned: at most $22 for the machine | peak learning rate 0.0005 instead of 0.0014. Blitz games every 5 billion, 40/15 every 10 |
 
 All positions and scores come from Leela Chess Zero's public data. Stockfish's evaluations are never used for training or tuning.
 
@@ -87,7 +86,7 @@ On 28 December at 18:25 IST: **$40.00 paid in, $22.29 spent, $17.71 left at RunP
 
 | What | Where | Until |
 |---|---|---|
-| v5's training | RunPod | 20 billion about 23:15 IST, 30 billion about 03:15 IST on 29 December, then the slower 10 billion until about 07:15 IST |
+| v5's training | RunPod | 20 billion about 23:15 IST, 50 billion about 11:00 IST on 29 December, 100 billion about 06:30 IST on 30 December |
 
 **Next:** v5's training and its tests against rated engines, with the present search; games at CCRL's speeds (2 min + 1 s, 40 moves in 15 minutes, 40 moves in 2 hours).
 
@@ -104,7 +103,7 @@ On 28 December at 18:25 IST: **$40.00 paid in, $22.29 spent, $17.71 left at RunP
 - A training step became 43% faster (760,000 positions a second instead of 533,000, measured alone on the card), used from 10 billion on.
 - The 5 billion copy started a small test at CCRL 40/15's clock: 20 games against five engines.
 - Clock use at 2 min + 1 s is about the same as our opponents': 31 seconds left at the end against their 25.
-- Decided by the author: v5 only; training goes on, at first planned to 50 billion. In the evening: finish at 20 billion and judge it, go on to 30 billion, then train again with smaller steps and a warm-up.
+- Decided by the author: v5 only; training goes on, at first planned to 50 billion. In the evening: finish at 20 billion and judge it, then smaller steps to 50 and on to 100 billion. The slower training goes on from 20 billion instead of starting from nothing, so nothing learned is lost.
 
 ### Before that
 [CHANGELOG.md](CHANGELOG.md) has the engine's changes day by day, [EXPERIMENTS.md](EXPERIMENTS.md) the networks, and [BRANCHES.md](BRANCHES.md) every branch up to 26 December.
