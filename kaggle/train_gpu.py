@@ -253,6 +253,33 @@ def wake(net, run, average):
     return changed
 
 
+class RowSum(torch.autograd.Function):
+    """Adds up rows of a table for each position, as `embedding_bag` does. The way back is the same operation with
+    rows and positions swapped, several times faster on a graphics card than its scattered writes."""
+
+    @staticmethod
+    def forward(ctx, table, rows, starts):
+        ctx.save_for_backward(rows, starts)
+        ctx.size = len(table)
+        return F.embedding_bag(rows, table, starts, mode="sum")
+
+    @staticmethod
+    def backward(ctx, grad):
+        rows, starts = ctx.saved_tensors
+        ends = torch.cat([starts[1:], starts.new_tensor([len(rows)])])
+        position = torch.repeat_interleave(torch.arange(len(starts), device=rows.device), ends - starts, output_size=len(rows))
+        order = torch.argsort(rows)
+        counts = torch.bincount(rows, minlength=ctx.size)
+        return F.embedding_bag(position[order], grad, torch.cumsum(counts, 0) - counts, mode="sum"), None, None
+
+
+def lists(rows, padding):
+    """Padded rows [B, n] as one list and where each position's part starts."""
+    real = rows != padding
+    counts = real.sum(1)
+    return rows[real], torch.cumsum(counts, 0) - counts
+
+
 class Nova(torch.nn.Module):
     """L1 (factorised king buckets) -> pairwise product -> per-bucket deep head
     with a skip connection, two outputs: score and its expected error."""
@@ -364,7 +391,7 @@ class Nova(torch.nn.Module):
         if self.levels:
             weights, bias = self.in_steps()
         if BIG:  # own and shared rows added once a step, not once a piece: a third fewer lookups
-            table = torch.cat([(self.ft[:-1].view(-1, FEATURES, self.h) + self.factor[:-1]).flatten(0, 1), self.ft[-1:]])
+            table = (self.ft[:-1].view(-1, FEATURES, self.h) + self.factor[:-1]).flatten(0, 1)
         def slices(x):  # [position][panel][neuron], low and high half
             x = x.unflatten(1, (self.panels, -1))
             return x.split(half // self.panels, 2)
@@ -375,12 +402,12 @@ class Nova(torch.nn.Module):
                 on = torch.zeros(len(idx_b), self.rows + 1, device=idx_b.device).scatter_(1, idx_b, 1.0)
                 return slices((on[:, : self.rows] @ weights + bias).clamp(0, 1))
             if BIG:
-                x = F.embedding_bag(idx_b, table, mode="sum", padding_idx=self.rows) + self.fb
+                x = RowSum.apply(table, *lists(idx_b, self.rows)) + self.fb
             else:
                 x = (F.embedding_bag(idx_b, self.ft, mode="sum", padding_idx=self.rows)
                      + F.embedding_bag(idx, self.factor, mode="sum", padding_idx=FEATURES) + self.fb)
             if attacks is not None:
-                x = x + F.embedding_bag(attacks[0], self.pairs, attacks[1].to(attacks[0].dtype), mode="sum")
+                x = x + RowSum.apply(self.pairs, attacks[0].long(), attacks[1])
             return slices(x.clamp(0, 1))
 
         (a, b), (c, d) = side(own_b, own, attacks[0]), side(opp_b, opp, attacks[1])
