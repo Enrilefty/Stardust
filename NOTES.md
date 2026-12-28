@@ -70,7 +70,7 @@ All positions and scores come from Leela Chess Zero's public data. Stockfish's e
 
 ## Money
 
-On 28 December at 18:25 IST: **$40.00 paid in, $22.29 spent, $17.71 left at RunPod.** Spent: $5.00 for the website and $17.29 for rented graphics cards. Everything on Kaggle is free. Details, plans and the rules before each payment are in [SPENDING.md](SPENDING.md).
+On 28 December at 23:38 IST: **$80.00 paid in, $24.20 spent, $55.80 left at RunPod.** Spent: $5.00 for the website and $19.20 for rented graphics cards. Everything on Kaggle is free. Details, plans and the rules before each payment are in [SPENDING.md](SPENDING.md).
 
 ## What we have learned
 
