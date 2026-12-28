@@ -21,8 +21,8 @@ def clock(name, f, n=8):
 
 sq = clock("records to squares", lambda: T.squares_of(rec.long())[:3])
 clock("pieces (decode)", lambda: T.decode(rec, kings, net.rows))
-clock("attack pairs", lambda: P.attack_pairs(*sq))
-clock("verdicts", lambda: P.verdicts(sq[0], sq[1]))
+touch = clock("contacts", lambda: P.contacts(sq[0], sq[1]))
+clock("verdicts", lambda: P.verdicts(sq[0], sq[1], touch))
 clock("all but the pieces", lambda: P.all_inputs(*sq))
 rows, places = clock("all rows, in order", lambda: T.rows_of(rec, kings))
 print(f"{len(rows) / B / 2:.1f} rows a side")

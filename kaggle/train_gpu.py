@@ -157,8 +157,8 @@ def rows_of(rec, kings, with_verdicts=True):
     place, at = (both != PIECES).nonzero(as_tuple=True)
     rows, places = all_inputs(*squares_of(rec.long())[:3], with_verdicts)
     rows, places = torch.cat([both[place, at], rows]), torch.cat([place, places])
-    places, order = torch.sort(places, stable=True)
-    return rows[order], places
+    places, order = torch.sort(places.int())
+    return rows[order], places.long()
 
 
 class Net(torch.nn.Module):
@@ -280,7 +280,7 @@ class RowSum(torch.autograd.Function):
     def backward(ctx, grad):
         rows, places = ctx.saved_tensors
         counts = torch.bincount(rows, minlength=ctx.size)
-        return F.embedding_bag(places[torch.argsort(rows)], grad, torch.cumsum(counts, 0) - counts, mode="sum"), None, None, None
+        return F.embedding_bag(places[torch.argsort(rows.int())], grad, torch.cumsum(counts, 0) - counts, mode="sum"), None, None, None
 
 
 class Nova(torch.nn.Module):

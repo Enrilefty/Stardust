@@ -68,100 +68,143 @@ KING = [(f, r) for f in (-1, 0, 1) for r in (-1, 0, 1) if f or r]
 _more = {}
 
 
+def bit(square):
+    return -(1 << 63) if square == 63 else 1 << square
+
+
 def more_tables(device):
     if device not in _more:
-        reach = torch.zeros(12, 65, 65, dtype=torch.bool)  # what a piece attacks if nothing is in between
+        reach = torch.zeros(12, 64, 64, dtype=torch.bool)  # what a piece attacks if nothing is in between
         for p in range(12):
             for s in range(64):
                 k, up = p % 6, 1 if p < 6 else -1
                 steps = [(-1, up), (1, up)] if k == 0 else KING if k == 5 else reference.STEPS[k + 1]
                 for t in reference.walk(steps, s, 2 <= k <= 4):
                     reach[p, s, t] = True
-        pair, stops = torch.full((97, 97), ALL), torch.zeros(97, 97, dtype=torch.bool)
+        pair = torch.full((97, 97), ALL, dtype=torch.int32)
         number = 0
         for p in range(96):
-            for q in range(96):
-                if p < q and p % 48 != q % 48 and abs(p % 8 - q % 8) <= 1:
-                    pair[p, q] = PAWNS + number
+            for q in range(p + 1, 96):
+                if p % 48 != q % 48 and abs(p % 8 - q % 8) <= 1:
+                    pair[p, q] = pair[q, p] = PAWNS + number
                     number += 1
-                ahead = q % 48 // 8 < p % 48 // 8 if p >= 48 else q % 48 // 8 > p % 48 // 8
-                stops[p, q] = p // 48 != q // 48 and abs(p % 8 - q % 8) <= 1 and ahead
         assert PAWNS + number == PASSED
-        _more[device] = reach.to(device), pair.to(device), stops.to(device), torch.tensor([0, 1, 1, 2, 3, 9], device=device)
+        # Bitboards: the squares on a line from a square, and those ahead of a pawn that stop it from being passed.
+        rays, ahead = torch.zeros(64, 8, dtype=torch.long), torch.zeros(2, 64, dtype=torch.long)
+        for s in range(64):
+            for d, step in enumerate(LINES):
+                rays[s, d] = sum(bit(t) for t in reference.walk([step], s, True))
+            for side in (0, 1):
+                ahead[side, s] = sum(bit(t) for t in range(64) if abs(t % 8 - s % 8) <= 1 and (t // 8 < s // 8 if side else t // 8 > s // 8))
+        up = torch.tensor([8 * r + f > 0 for f, r in LINES])  # the nearest piece is the lowest bit, or else the highest
+        jumps = torch.full((64, 8), -1)
+        for s in range(64):
+            for d, step in enumerate(reference.KNIGHT):
+                for t in reference.walk([step], s, False):
+                    jumps[s, d] = t
+        i, j = torch.triu_indices(16, 16, 1)
+        _more[device] = {k: v.to(device) for k, v in dict(
+            reach=reach.flatten(), pair=pair.flatten(), rays=rays, ahead=ahead, up=up, jumps=jumps, i=i, j=j,
+            bits=torch.tensor([bit(s) for s in range(64)]), worth=torch.tensor([0, 1, 1, 2, 3, 9], dtype=torch.int8)).items()}
     return _more[device]
 
 
-def verdicts(piece, empty):
+def contacts(piece, empty):
+    """Every attack or protection on the board, kings included, as (position, from, to)."""
+    t = more_tables(piece.device)
+    full = ((~empty) * t["bits"]).sum(1)
+    row, start = ((piece % 6 != 1) & ~empty).nonzero(as_tuple=True)
+    line = t["rays"][start] & full[row].unsqueeze(1)
+    line = torch.where(t["up"], line & -line, line)  # at most 7 bits, so the exponent of a double is exact
+    end = torch.frexp(line.double().abs())[1].long() - 1
+    # The highest square alone is the sign bit; with other bits set below it, its line runs down from it.
+    end = torch.where(line < 0, 63, end)
+    n, d = (line != 0).nonzero(as_tuple=True)
+    row, start, end = row[n], start[n], end[n, d]
+    keep = t["reach"][(piece[row, start] * 64 + start) * 64 + end]
+    r, s = ((piece % 6 == 1) & ~empty).nonzero(as_tuple=True)
+    e = t["jumps"][s]
+    hit = (e >= 0) & ~empty[r.unsqueeze(1), e.clamp(min=0)]
+    n, d = hit.nonzero(as_tuple=True)
+    return torch.cat([row[keep], r[n]]), torch.cat([start[keep], s[n]]), torch.cat([end[keep], e[n, d]])
+
+
+def verdicts(piece, empty, touch):
     """[B, 64]: 1 where the piece is lost, 2 where its exchange is even, else 0. The same from both sides."""
-    reach, _, _, worth = more_tables(piece.device)
-    _, lines, jumps = tables(piece.device)
-    board = torch.cat([piece.masked_fill(empty, 12), torch.full_like(piece[:, :1], 12)], 1)
-    row, start = (~empty).nonzero(as_tuple=True)
-    line = lines[start]
-    first = (board[row.view(-1, 1, 1), line] != 12).to(torch.uint8).argmax(2, keepdim=True)
-    ends = torch.cat([line.gather(2, first).squeeze(2), jumps[start]], 1)
-    target, attacker = board[row.unsqueeze(1), ends], board[row, start].unsqueeze(1).expand(-1, 16)
-    hits = (target != 12) & reach[attacker, start.unsqueeze(1), ends]
-    at = (row.unsqueeze(1) * 64 + ends)[hits]
-    target, attacker = target[hits], attacker[hits]
+    worth = more_tables(piece.device)["worth"]
+    row, start, end = touch
+    at, attacker, target = row * 64 + end, piece[row, start], piece[row, end]
     foe = (attacker >= 6) != (target >= 6)
     a, t = worth[attacker % 6], worth[target % 6]  # a king is worth 9 here: never cheaper than its target, nor equal to it
-
-    def some(which):
-        found = torch.zeros(len(piece) * 64, dtype=torch.bool, device=piece.device)
-        found[at[which]] = True
-        return found.view(-1, 64)
-
-    lost = some(foe & (a < t)) | some(foe) & ~some(~foe)
-    even = some(foe & (a == t)) & ~lost
-    return (lost.long() + 2 * even.long()).masked_fill(empty | (piece % 6 == 5), 0)
+    # One number a contact, the bits of one kind of contact each; a square then needs to know which bits occur.
+    kinds = torch.stack([foe & (a < t), foe, ~foe, foe & (a == t)])
+    found = torch.zeros(4, len(piece) * 64, dtype=torch.int32, device=piece.device).index_add_(1, at, kinds.int()) > 0
+    lost = found[0] | found[1] & ~found[2]
+    even = found[3] & ~lost
+    return (lost.long() + 2 * even.long()).view(-1, 64).masked_fill(empty | (piece % 6 == 5), 0)
 
 
 def all_inputs(piece, empty, flip, with_verdicts=True):
     """Everything but the pieces, for both sides at once: (rows, positions), the second side's positions after the first's."""
     size, device = len(piece), piece.device
-    _, pair, stops, _ = more_tables(device)
+    t, number = more_tables(device), tables(device)[0]
     rows, places = [], []
 
     def add(r, p):
         rows.append(r.long())
         places.append(p)
 
-    judged = verdicts(piece, empty) if with_verdicts else None
+    touch = contacts(piece, empty)
     if with_verdicts:
+        judged = verdicts(piece, empty, touch)
         jr, js = judged.nonzero(as_tuple=True)
         jv, jp = judged[jr, js] - 1, piece[jr, js]
-    pr, ps = ((piece % 6 == 0) & ~empty).nonzero(as_tuple=True)
-    nth = torch.arange(len(pr), device=device)
-    starts = torch.bincount(pr, minlength=size).cumsum(0)
-    nth = nth - (starts - torch.bincount(pr, minlength=size))[pr]
+    row, start, end = touch
+    attacker, target = piece[row, start], piece[row, end]
+    real = (attacker % 6 != 5) & (target % 6 != 5)
+    row, start, end, attacker, target = (x[real] for x in (row, start, end, attacker, target))
+    # Pawns: [B, 16], and all pairs of them found once for both sides, as neither the turn nor the order matters for that.
+    own, foe = (((piece == k) & ~empty) for k in (0, 6))
+    pr, ps = (own | foe).nonzero(as_tuple=True)
+    pc = (piece[pr, ps] >= 6).long()
+    each = torch.bincount(pr, minlength=size)
+    nth = torch.arange(len(pr), device=device) - (each.cumsum(0) - each)[pr]
+    pawns = torch.full((size, 16), 96, device=device)
+    pawns[pr, nth] = pc * 48 + ps - 8
+    first, second = pawns[:, t["i"]], pawns[:, t["j"]]
+    near = t["pair"][first * 97 + second]
+    qr, k = (near != ALL).nonzero(as_tuple=True)
+    first, second, near = first[qr, k], second[qr, k], near[qr, k]
+    boards = torch.stack([(x * t["bits"]).sum(1) for x in (own, foe)])
+    free = boards[1 - pc, pr] & t["ahead"][pc, ps] == 0
+    fr, fs, fc = pr[free], ps[free], pc[free]
     count = torch.stack([((piece == k) & ~empty).sum(1) for k in range(12)], 1)
     dark = (torch.arange(64, device=device) // 8 + torch.arange(64, device=device) % 8) % 2
     shade = lambda k: (((piece == k) & ~empty) * dark).sum(1)  # with one bishop: the colour of its square
-    opposite = (count[:, 2] == 1) & (count[:, 8] == 1) & (shade(2) != shade(8))
+    opposite = ((count[:, 2] == 1) & (count[:, 8] == 1) & (shade(2) != shade(8))).nonzero().squeeze(1)
     capped = lambda s: (count[:, s + 1].clamp(max=2) + 3 * count[:, s + 2].clamp(max=2) + 9 * count[:, s + 3].clamp(max=2)
                         + 27 * count[:, s + 4].clamp(max=1))
-    for other, (numbers, begin) in enumerate(attack_pairs(piece, empty, flip)):
+    for other in (0, 1):
         here = other * size
-        per = torch.diff(torch.cat([begin, begin.new_tensor([len(numbers)])]))
-        add(numbers + PIECES, here + torch.repeat_interleave(torch.arange(size, device=device), per, output_size=len(numbers)))
         turn = lambda r: flip[r, 0] if other else 0
+        side = lambda p: p % 6 + 5 * ((p >= 6) != bool(other)).long()
+        turned = turn(row)
+        n = number[((side(attacker) * 64 + (start ^ turned)) * 10 + side(target)) * 64 + (end ^ turned)]
+        known = n < ROWS
+        add(n[known] + PIECES, here + row[known])
         if with_verdicts:
-            side = ((jp >= 6) != bool(other)).long()
-            add(VERDICTS + ((jv * 2 + side) * 5 + jp % 6) * 64 + (js ^ turn(jr)), here + jr)
-        pawns = torch.full((size, 16), 96, device=device)
-        pawns[pr, nth] = ((piece[pr, ps] >= 6) != bool(other)).long() * 48 + (ps ^ turn(pr)) - 8
-        x, y = pawns.unsqueeze(2), pawns.unsqueeze(1)
-        found = pair[x, y]
-        r, i, j = (found != ALL).nonzero(as_tuple=True)
-        add(found[r, i, j], here + r)
-        r, i = ((pawns != 96) & ~stops[x, y].any(2)).nonzero(as_tuple=True)
-        add(PASSED + pawns[r, i], here + r)
-        me, foe = (6, 0) if other else (0, 6)
+            whose = ((jp >= 6) != bool(other)).long()
+            add(VERDICTS + ((jv * 2 + whose) * 5 + jp % 6) * 64 + (js ^ turn(jr)), here + jr)
+        if other:  # the same pawns as the other side numbers them
+            again = lambda p: ((p < 48).long() * 48) + (((p % 48 + 8) ^ turn(qr)) - 8)
+            near = t["pair"][again(first) * 97 + again(second)]
+        add(near, here + qr)
+        add(PASSED + (fc ^ other) * 48 + (fs ^ turn(fr)) - 8, here + fr)
+        me, them = (6, 0) if other else (0, 6)
         every = here + torch.arange(size, device=device)
-        add(MATERIAL + capped(me) * 54 + capped(foe), every)
-        add(MATERIAL + 2916 + count[:, me] * 9 + count[:, foe], every)
-        add(torch.full((int(opposite.sum()),), MATERIAL + 2997, device=device), here + opposite.nonzero().squeeze(1))
+        add(MATERIAL + capped(me) * 54 + capped(them), every)
+        add(MATERIAL + 2916 + count[:, me] * 9 + count[:, them], every)
+        add(torch.full_like(opposite, MATERIAL + 2997), here + opposite)
     return torch.cat(rows), torch.cat(places)
 
 
