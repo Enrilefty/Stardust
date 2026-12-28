@@ -1391,6 +1391,7 @@ def main():
         # Shards keep arriving: each epoch maps any new ones and samples chunks from all of them.
         first_path = args.data
         maps = {first_path: parts[0]}
+        taken = {}  # how often each chunk was used
         count = total - held
 
         def batches():
@@ -1403,10 +1404,19 @@ def main():
                 if path not in maps:
                     n = os.path.getsize(path) // RECORD
                     maps[path] = np.memmap(path, dtype=np.uint8, mode="r", shape=(n, RECORD))
-            chunks = [(p, i) for p in maps.values() for i in range(0, len(p), STREAM_CHUNK)]
+            names = [(path, i) for path, p in maps.items() for i in range(0, len(p), STREAM_CHUNK)]
+            chunks = [(maps[path], i) for path, i in names]
             count = sum(len(p) for p in maps.values())
             print(f"{len(maps)} shards, {count:,} positions so far", flush=True)
-            order = torch.randperm(len(chunks))[: max(1, args.epoch_positions // STREAM_CHUNK)].tolist()
+            # The least used first, in random order: taken quite at random, a quarter was deleted unseen while others came twice.
+            order = torch.randperm(len(chunks)).tolist()
+            order = sorted(order, key=lambda k: taken.get(names[k], 0))[: max(1, args.epoch_positions // STREAM_CHUNK)]
+            again = sum(names[k] in taken for k in order)
+            for k in order:
+                taken[names[k]] = taken.get(names[k], 0) + 1
+            for name in [t for t in taken if t[0] not in maps]:
+                del taken[name]
+            print(f"{again / len(order):.0%} of this epoch's positions were used before", flush=True)
             for path in sorted(glob.glob(args.extra_watch)) if args.extra_watch else []:
                 if path not in extra_seen:
                     extra_seen.add(path)

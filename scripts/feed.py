@@ -25,6 +25,7 @@ ap.add_argument("--held-out", default="", help="write a million positions of one
 ap.add_argument("--local", default="", help="shards already on this machine: linked among the new ones, once each, and never deleted")
 ap.add_argument("--follow", default="", help="files where trainers write how many positions they have learned: stay one window ahead")
 ap.add_argument("--stop-after", type=int, default=0, help="shards, for a test")
+ap.add_argument("--wide", type=int, default=1, help="also take the files of WIDE, among the others (0: do not)")
 a = ap.parse_args()
 HF, LEAST = "https://huggingface.co", 100_000  # fewer positions than this in a shard is a failure
 SD, BT = f"{a.tools}/target/release/stardust", f"{a.tools}/tools/binpack-text/target/release/binpack-text"
@@ -32,17 +33,46 @@ say = lambda *x: print(time.strftime("%T"), *x, flush=True)
 os.makedirs(a.shards, exist_ok=True)
 
 
+def listing(repo):
+    """The files of a dataset. A network that is away for a moment must not end a training."""
+    for wait in (5, 15, 30, 60, 120, 240, 300, 300, 0):
+        try:
+            return json.load(urllib.request.urlopen(f"{HF}/api/datasets/{repo}/tree/main?recursive=true", timeout=60))
+        except OSError as e:
+            if not wait:
+                raise
+            say("again:", type(e).__name__, str(e)[:80])
+            time.sleep(wait)
+
+
 def files():
     """Every month once: scored by BT6 where there is such a file, by BT4 with the games' history otherwise."""
     months = {}
     for repo, wanted in (("xushawn/test80-bt4-relabel", "histfix.binpack"), ("xushawn/train-binpacks-bt6", ".binpack")):
         found = {}
-        for f in json.load(urllib.request.urlopen(f"{HF}/api/datasets/{repo}/tree/main?recursive=true", timeout=60)):
+        for f in listing(repo):
             m = re.match(r"test80-(\d{4}-\d{2})-", f["path"])
             if m and f["path"].endswith(wanted) and ".q." not in f["path"]:
                 found.setdefault(m[1], []).append((f"{HF}/datasets/{repo}/resolve/main/{f['path']}", f["size"]))
         months.update(found)
     return [f for m in sorted(months) for f in sorted(months[m])]
+
+
+# More Leela positions with Leela's scores, for --wide: training runs of 2021/22 and 2025/26.
+WIDE = (("xushawn/SerendipityBlends", r"t77-2021-12_t78.*relabel-BT4.*\.binpack$"),
+        ("xushawn/t91-lgs", r"/v6-bt4/test91-.*v6\.relabel-BT4.*histfix\.binpack$"))
+
+
+def wide_files():
+    found = []
+    for repo, wanted in WIDE:
+        some = [(f"{HF}/datasets/{repo}/resolve/main/{f['path']}", f["size"])
+                for f in listing(repo)
+                if f["type"] == "file" and re.search(wanted, f["path"])]
+        if not some:
+            raise SystemExit(f"nothing found in {repo}")
+        found += sorted(some)
+    return found
 
 
 def blocks(b, first, last):
@@ -146,8 +176,18 @@ def pieces():
     spare = {all_files[0][0].rsplit("/", 1)[1] + ":0"} if a.held_out else set()  # the start of the first file
     path = f"{a.shards}/taken.txt"
     taken = set(open(path).read().split()) if os.path.exists(path) else set()
+    more = wide_files() if a.wide else []
+    if more:
+        say(f"and {len(more)} more files, {sum(s for _, s in more) / 1e9:.0f} GB")
+    now = max([int(k.split(":")[0]) for k in taken if k.split(":")[0].isdigit()], default=0)  # the round under way
     while True:
         todo = [(f"{turn}:{url.rsplit('/', 1)[1]}:{at}", url, size, at) for url, size in all_files for at in range(0, size, a.piece)]
+        if turn >= now and more:
+            # In the round under way only as large a share of them as is left of the others: else the next billions would be mostly these.
+            left = sum(t[0] not in taken for t in todo) / len(todo)
+            extra = [(f"{turn}:{url.rsplit('/', 1)[1]}:{at}", url, size, at) for url, size in more for at in range(0, size, a.piece)]
+            random.Random(a.seed * 1000 + turn + 500).shuffle(extra)
+            todo += extra[: round(len(extra) * left)] if turn == now else extra
         random.Random(a.seed * 1000 + turn).shuffle(todo)
         if not turn:
             here = [(f"0:{p}:0", p, os.path.getsize(p), 0) for p in sorted(glob.glob(a.local))] if a.local else []
