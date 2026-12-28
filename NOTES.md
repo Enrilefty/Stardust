@@ -2,7 +2,7 @@
 
 Start here. This page says where Stardust stands, how it is built, what every training cost and gave, what we learned, and which file holds the details. It is kept up to date with every result; the diary at the end only grows.
 
-**Last updated:** 28 December 2026, 21:30 IST.
+**Last updated:** 28 December 2026, 21:45 IST.
 
 ## Where things are written down
 
@@ -47,7 +47,7 @@ These are not CCRL ratings. The ranges cover chance only, not the choice of open
 | Then | products of pairs, 32 neurons, 32 neurons, in 32 versions chosen by piece count and queens |
 | Outputs | the score, and **how wrong the score may be** ("doubt") |
 
-**The search.** Alpha-beta in Rust with hand-written rules for what to skip and what to look at less deeply. The doubt output widens or narrows those rules. A new version tuned to v5 is on branch `search-5`: a move is skipped by the depth it would really get, and all its settings can be tuned together.
+**The search.** Alpha-beta in Rust with hand-written rules for what to skip and what to look at less deeply. The doubt output widens or narrows those rules. A version tuned to v5 was tried on branch `search-5`; it was not shown to be better, and the present search stays.
 
 **Older designs**, kept for the record: one layer of 1,024 neurons (2.0.0 and version 3), Nova ([ARCHITECTURE.md](ARCHITECTURE.md)), Doubletake, Mentor, the wide three-bit networks and the compact ones (version 4), and StarWanderer, a network that chose which moves to search. None of those tried beside the plain network beat it on a clock.
 
@@ -87,10 +87,8 @@ On 28 December at 18:25 IST: **$40.00 paid in, $22.29 spent, $17.71 left at RunP
 | What | Where | Until |
 |---|---|---|
 | v5's training | RunPod | 20 billion about 23:15 IST, 30 billion about 03:15 IST on 29 December, then the slower 10 billion until about 07:15 IST |
-| 35 search settings tuned together by games, three runs | Kaggle, free | about 02:45 IST on 29 December |
-| Eight structural search differences tested at once, on the 10 billion network | the author's Mac, one core | about 02:30 IST on 29 December |
 
-**Next:** join the tuned settings and the ideas that help; play the result against the present search on v5's 10 billion copy; then games on a clock at CCRL's speeds (2 min + 1 s, 40 moves in 15 minutes, 40 moves in 2 hours).
+**Next:** v5's training and its tests against rated engines, with the present search; games at CCRL's speeds (2 min + 1 s, 40 moves in 15 minutes, 40 moves in 2 hours).
 
 ## Diary
 
@@ -100,6 +98,7 @@ On 28 December at 18:25 IST: **$40.00 paid in, $22.29 spent, $17.71 left at RunP
 - The present search played Stockfish's on equal networks and lost both matches (lesson 4).
 - The new search was written. With hand-set numbers it is level with the present one: +65 =63 −64.
 - Four more ideas on top of it: +134 =143 −123, +10 ± 22, not proven. Eight small ideas tested together over 1,032 games: none proven, two dropped ([SEARCH.md](SEARCH.md)).
+- Decided by the author in the evening: no more work on the search; the present one stays with v5.
 - v5's doubt was worked out twice for some positions and now is not: 3.6% fewer instructions on the Mac, no gain measured on a PC, the same moves.
 - A training step became 43% faster (760,000 positions a second instead of 533,000, measured alone on the card), used from 10 billion on.
 - The 5 billion copy started a small test at CCRL 40/15's clock: 20 games against five engines.
