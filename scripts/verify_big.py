@@ -27,4 +27,4 @@ assert theirs.shape == (2, n), (theirs.shape, said.stderr[-500:], said.stdout[:3
 off = abs(ours - theirs)
 print(f"{n} positions: scores {abs(theirs[0]).mean():.0f} centipawns on average, off by {off[0].mean():.2f} on average, {off[0].max():.1f} at most; "
       f"expected error {theirs[1].mean():.0f}, off by {off[1].mean():.2f}, {off[1].max():.1f} at most")
-sys.exit(off[0].mean() > 1 or off[1].mean() > 1)
+sys.exit(int(off[0].mean() > 1 or off[1].mean() > 1))
