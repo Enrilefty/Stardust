@@ -54,6 +54,7 @@ FLAT = [0] * 32
 # Must match NOVA_KINGS in src/nnue.rs.
 NOVA_KINGS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 13, 13] + [14, 14, 15, 15] * 4
 NOVA_BUCKETS, NOVA_L2, NOVA_L3 = 16, 16, 32
+EMA_EVERY = 8  # steps between two updates of the averaged weights, each as strong as so many small ones
 BIG = False  # set by `big()`, for --kings squares: the network of NETWORK-5.md
 PIECE_SHIFT = 3  # a piece row's byte counts steps of 8/255 in the big network (scripts/byte_test.py); other rows 1/255
 CLASSES = 1  # rows for each king square, by the opponent's material
@@ -266,22 +267,41 @@ def wake(net, run, average):
     return changed
 
 
-class RowSum(torch.autograd.Function):
-    """Adds up rows of a table for each position; `places` holds the position of each row, in order. The way back is the
-    same operation with rows and positions swapped, faster on a graphics card than the scattered writes of `embedding_bag`."""
+def row_sums(places, rows, size, table):
+    """For each of `size` positions the sum of its rows of `table`; `places`, the position of each row, must be in order.
+    A sparse matrix product: on an RTX 4090 the same sums as `embedding_bag` in a half to a third of the time."""
+    ends = torch.cumsum(torch.bincount(places, minlength=size), 0)
+    if table.device.type != "cuda":
+        return F.embedding_bag(rows.long(), table, torch.cat([ends.new_zeros(1), ends[:-1]]), mode="sum")
+    starts = torch.cat([ends.new_zeros(1), ends]).int()
+    ones = torch.ones(len(rows), device=table.device, dtype=table.dtype)
+    return torch.sparse_csr_tensor(starts, rows.int(), ones, (size, len(table)), check_invariants=False) @ table
+
+
+class FirstLayer(torch.autograd.Function):
+    """The first layer's sums, before the bias: pieces' rows (`ft` + `factor`, in whole steps) and all others (`rest`).
+    One table for forward and one for backward, whose parts are the gradients: nothing is copied twice."""
 
     @staticmethod
-    def forward(ctx, table, rows, places, size):
+    def forward(ctx, ft, factor, rest, rows, places, size, step):
+        pieces = len(ft) - 1
+        rows = rows + (rows >= pieces)  # ft's last row, the padding, stays in the table
         ctx.save_for_backward(rows, places)
-        ctx.size = len(table)
-        counts = torch.bincount(places, minlength=size)
-        return F.embedding_bag(rows, table, torch.cumsum(counts, 0) - counts, mode="sum")
+        ctx.pieces, ctx.size = pieces, len(ft) + len(rest)
+        table = torch.empty(ctx.size, ft.shape[1], device=ft.device, dtype=ft.dtype)
+        torch.add(ft[:-1].view(-1, FEATURES, ft.shape[1]), factor[:-1], out=table[:pieces].view(-1, FEATURES, ft.shape[1]))
+        table[:pieces].div_(step).round_().mul_(step)
+        table[pieces] = 0
+        table[pieces + 1:] = rest
+        return row_sums(places, rows, size, table)
 
     @staticmethod
     def backward(ctx, grad):
         rows, places = ctx.saved_tensors
-        counts = torch.bincount(rows, minlength=ctx.size)
-        return F.embedding_bag(places[torch.argsort(rows.int())], grad, torch.cumsum(counts, 0) - counts, mode="sum"), None, None, None
+        rows, order = torch.sort(rows.int())
+        table = row_sums(rows, places[order], ctx.size, grad)
+        shared = table[: ctx.pieces].view(-1, FEATURES, grad.shape[1]).sum(0)
+        return table[: ctx.pieces + 1], F.pad(shared, (0, 0, 0, 1)), table[ctx.pieces + 1:], None, None, None, None
 
 
 class Nova(torch.nn.Module):
@@ -402,10 +422,8 @@ class Nova(torch.nn.Module):
         if self.levels:
             weights, bias = self.in_steps()
         if BIG:  # own and shared rows added once a step, not once a piece; both sides in one lookup
-            pieces = (self.ft[:-1].view(-1, FEATURES, self.h) + self.factor[:-1]).flatten(0, 1)
             step = (1 << PIECE_SHIFT) / QA  # learns with the steps the file has
-            table = torch.cat([pieces + (torch.round(pieces / step) * step - pieces).detach(), self.rest])
-            first = RowSum.apply(table, *attacks, 2 * len(bucket)) + self.fb
+            first = FirstLayer.apply(self.ft, self.factor, self.rest, *attacks, 2 * len(bucket), step) + self.fb
         def slices(x):  # [position][panel][neuron], low and high half
             x = x.unflatten(1, (self.panels, -1))
             return x.split(half // self.panels, 2)
@@ -1615,9 +1633,9 @@ def main():
                     for p in net.parameters():
                         p.clamp_(-LIMIT, LIMIT)
             net.zero_padding()
-            if ema is not None:
+            if ema is not None and steps % EMA_EVERY == 0:
                 with torch.no_grad():
-                    torch._foreach_lerp_(ema, [p.detach() for p in params], 1 - args.ema)
+                    torch._foreach_lerp_(ema, [p.detach() for p in params], 1 - args.ema**EMA_EVERY)
         if timed:
             used += time.time() - tick
         speed = seen / max(time.time() - start, 1e-9)
