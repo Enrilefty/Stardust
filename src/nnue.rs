@@ -16,6 +16,7 @@
 //! [8][2][2H], i32 output biases [8][2]. Older files without the king buckets
 //! load as one bucket.
 use crate::board::Board;
+use crate::pairs::Pairs;
 use crate::eval::{Eval, MAX_EVAL};
 use crate::types::*;
 
@@ -160,6 +161,10 @@ pub struct Network {
     /// networks. `steps` then holds shifts: a value is the count shifted left, in 127ths, so the
     /// first layer multiplies nothing but its products.
     pub pool: usize,
+    /// One-byte weights of the attack pairs (`pairs.rs`), a row for each; empty without them.
+    /// They reach the first `attack_width` neurons.
+    pub attacks: Aligned,
+    pub attack_width: usize,
 }
 
 /// A number the first layer keeps its running sums in.
@@ -580,6 +585,29 @@ pub fn nova_bucket(board: &Board) -> usize {
     bucket(board) + 8 * (queens != 0) as usize
 }
 
+/// Attack rows by number.
+struct Rows([u32; 256], usize);
+
+impl Default for Rows {
+    fn default() -> Self {
+        Rows([0; 256], 0)
+    }
+}
+
+impl Rows {
+    fn of(&mut self, pairs: &Pairs, view: Color, mirror: bool) {
+        let flip = if view == Color::White { 0 } else { 56 } ^ if mirror { 7 } else { 0 };
+        self.1 = 0;
+        for f in pairs.all().iter().filter_map(|p| p.seen(view, flip)) {
+            self.0[self.1] = f;
+            self.1 += 1;
+        }
+    }
+    fn all(&self) -> &[u32] {
+        &self.0[..self.1]
+    }
+}
+
 /// Hidden layer values seen from White and from Black, stored back to back.
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Accumulator(pub Aligned);
@@ -752,6 +780,8 @@ impl Network {
             steps: Vec::new(),
             panels: 1,
             pool: 1,
+            attacks: Aligned::default(),
+            attack_width: 0,
         })
     }
 
@@ -938,11 +968,20 @@ impl Network {
             steps,
             panels,
             pool,
+            attacks: Aligned::default(),
+            attack_width: 0,
         })
     }
 
     pub fn load(path: &str) -> Result<Self, String> {
-        Self::from_bytes(&std::fs::read(path).map_err(|e| format!("{path}: {e}"))?)
+        let mut net = Self::from_bytes(&std::fs::read(path).map_err(|e| format!("{path}: {e}"))?)?;
+        // Prototype: rows of zeros cost what trained ones would and change no score.
+        if let Some(w) = std::env::var("ATTACK_ZEROS").ok().and_then(|w| w.parse().ok()) {
+            net.attack_width = w;
+            net.attacks = vec![1i16; crate::pairs::rows() * w / 2].into();
+            net.attacks.fill(0);
+        }
+        Ok(net)
     }
 
     #[inline(always)]
@@ -974,6 +1013,53 @@ impl Network {
                 acc.iter_mut().zip(row).for_each(|(a, w)| *a = a.plus(*w));
             }
         }
+    }
+
+    #[inline(always)]
+    fn attack_row(&self, f: u32) -> &[i8] {
+        &<i8 as Lane>::of(&self.attacks)[f as usize * self.attack_width..][..self.attack_width]
+    }
+
+    /// Adds and takes away attack rows, up to four a pass.
+    fn join_attacks(&self, acc: &mut [i16], mut adds: &[u32], mut subs: &[u32]) {
+        let w = self.attack_width;
+        let acc = &mut acc[..w];
+        let row = |f: u32| &self.attack_row(f)[..w];
+        while let (&[a, b, ref more @ ..], &[c, d, ref less @ ..]) = (adds, subs) {
+            let (a, b, c, d) = (row(a), row(b), row(c), row(d));
+            for i in 0..w {
+                acc[i] += a[i] as i16 + b[i] as i16 - c[i] as i16 - d[i] as i16;
+            }
+            (adds, subs) = (more, less);
+        }
+        while let &[a, b, ref more @ ..] = adds {
+            let (a, b) = (row(a), row(b));
+            for i in 0..w {
+                acc[i] += a[i] as i16 + b[i] as i16;
+            }
+            adds = more;
+        }
+        while let &[a, b, ref more @ ..] = subs {
+            let (a, b) = (row(a), row(b));
+            for i in 0..w {
+                acc[i] -= a[i] as i16 + b[i] as i16;
+            }
+            subs = more;
+        }
+        for &f in adds {
+            acc.iter_mut().zip(row(f)).for_each(|(x, &r)| *x += r as i16);
+        }
+        for &f in subs {
+            acc.iter_mut().zip(row(f)).for_each(|(x, &r)| *x -= r as i16);
+        }
+    }
+
+    /// The attack rows of a whole position on top of its pieces.
+    fn add_all_attacks(&self, board: &Board, view: Color, acc: &mut [i16]) {
+        let (mut pairs, mut rows) = (Pairs::default(), Rows::default());
+        crate::pairs::every(board, &mut pairs);
+        rows.of(&pairs, view, mirrored(board, view));
+        self.join_attacks(acc, rows.all(), &[]);
     }
 
     /// Adds the first `A` rows and subtracts the first `S` in one pass; returns both counts.
@@ -1064,6 +1150,9 @@ impl Network {
             } else {
                 self.refresh_view::<i8>(board, view, half);
             }
+            if self.attack_width > 0 {
+                self.add_all_attacks(board, view, half);
+            }
         }
         Accumulator(acc)
     }
@@ -1118,6 +1207,11 @@ impl Network {
                 }
             }
         }
+        let (mut gone, mut come) = (Pairs::default(), Pairs::default());
+        let (mut adds, mut subs) = (Rows::default(), Rows::default());
+        if self.attack_width > 0 {
+            crate::pairs::changes(old, new, &mut gone, &mut come);
+        }
         for view in Color::ALL {
             let from = &prev.0[view.idx() * stride..][..stride];
             let to = &mut next.0[view.idx() * stride..][..stride];
@@ -1125,6 +1219,9 @@ impl Network {
             // A king move into another bucket or half of the board changes every feature.
             if mirror != mirrored(old, view) || base != self.base(old, view) {
                 self.refresh_cached::<T>(new, view, to, cache);
+                if self.attack_width > 0 {
+                    self.add_all_attacks(new, view, to);
+                }
                 continue;
             }
             let (from, to) = (&T::of(from)[..h], &mut T::of_mut(to)[..h]);
@@ -1153,6 +1250,12 @@ impl Network {
                         to.iter_mut().zip(row(p)).for_each(|(x, w)| *x = x.minus(*w));
                     }
                 }
+            }
+            if self.attack_width > 0 {
+                adds.of(&come, view, mirror);
+                subs.of(&gone, view, mirror);
+                let to = &mut next.0[view.idx() * stride..][..stride];
+                self.join_attacks(to, adds.all(), subs.all());
             }
         }
     }
@@ -1887,6 +1990,8 @@ pub(crate) mod tests {
             (0..n).map(|_| rng.below(2 * m) as i16 - m as i16).collect()
         };
         let mut net = Network {
+            attacks: Aligned::default(),
+            attack_width: 0,
             hidden: 16,
             kings: KING_LAYOUT,
             feature_weights: v(FEATURES * king_buckets(&KING_LAYOUT) * 16, 40).into(),
@@ -1903,6 +2008,32 @@ pub(crate) mod tests {
         };
         net.output_bytes = as_bytes(&net.output_weights);
         net
+    }
+
+    #[test]
+    fn attack_rows_follow_every_move() {
+        let mut rng = Rng(31);
+        let mut net = random_net();
+        net.attack_width = net.hidden;
+        let bytes: Vec<i8> =
+            (0..crate::pairs::rows() * net.hidden).map(|_| rng.below(7) as i8 - 3).collect();
+        net.attacks = packed(&bytes.iter().map(|&b| b as u8).collect::<Vec<_>>()).into();
+        for _ in 0..40 {
+            let mut board = Board::startpos();
+            let (mut acc, mut cache) = (net.refresh(&board), RefreshCache::default());
+            for _ in 0..200 {
+                let moves = board.legal_moves();
+                if moves.is_empty() {
+                    break;
+                }
+                let old = board;
+                board.make_move(moves[rng.below(moves.len())]);
+                let mut next = Accumulator::default();
+                net.update(&acc, &old, &board, &mut next, &mut cache);
+                acc = next;
+                assert_eq!(acc, net.refresh(&board), "{}", board.fen());
+            }
+        }
     }
 
     #[test]
@@ -2006,6 +2137,8 @@ pub(crate) mod tests {
             steps: Vec::new(),
             panels: 1,
             pool: 1,
+            attacks: Aligned::default(),
+            attack_width: 0,
         }
     }
 
