@@ -9,6 +9,7 @@ What changed in the engine, newest first. Elo is from matches at 60 s + 0.6 s ag
 - **Licence: the GNU GPL, version 3, instead of MIT.** Versions up to 2.0.0 stay under MIT. The engine plays the same.
 - Stardust also goes by **Starbreaker**, its name for the CCRL lists.
 - **StarWanderer is gone.** The experimental engine with a learned move pruner never beat Stardust, so its code, network and options (`WorthFile`, `WorthMode`, `WorthPruneDepth`) are removed; about 1,460 lines of Rust less. Stardust plays the same: 40 searches to depth 14 gave identical moves, scores and node counts. How it worked and where its code is: [docs/archive/MOVE-PRUNER.md](docs/archive/MOVE-PRUNER.md).
+- Releases will include `linux-arm64-musl`, a static ARM build for Android and Alpine, asked for by Arzam18 ([issue 54](https://github.com/farilyaz/Stardust/issues/54)).
 - The repository is tidier: notes in `docs/`, scripts in `tools/`, one paper instead of two. The archived 512-neuron network is gone from `main`; it is in the tag `v2.0.0`.
 
 ### 2026-12-28

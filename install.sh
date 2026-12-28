@@ -51,7 +51,9 @@ if [ -z "$TARGET" ]; then
       case "$arch" in
         x86_64 | amd64)
           if grep -qw avx2 /proc/cpuinfo 2>/dev/null; then TARGET=linux-x86-64-avx2; else TARGET=linux-x86-64; fi ;;
-        aarch64 | arm64) TARGET=linux-arm64 ;;
+        aarch64 | arm64)
+          # Android (Termux) and Alpine lack the C library the normal build uses.
+          if [ "$(uname -o 2>/dev/null)" = Android ] || [ -f /etc/alpine-release ]; then TARGET=linux-arm64-musl; else TARGET=linux-arm64; fi ;;
         *) die "no prebuilt binary for Linux on $arch; build from source with: cargo install --git https://github.com/$REPO" ;;
       esac ;;
     MINGW* | MSYS* | CYGWIN*)

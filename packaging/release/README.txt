@@ -14,6 +14,7 @@ Which file to use
   linux-x86-64-avx2     Linux, AVX2
   linux-x86-64          Linux, older CPUs
   linux-arm64           Linux on 64-bit ARM (Raspberry Pi 4/5, Graviton, ...)
+  linux-arm64-musl      the same without system libraries: Android (Termux), Alpine
   macos-arm64           Apple silicon Macs
   macos-x86-64          Intel Macs
 
