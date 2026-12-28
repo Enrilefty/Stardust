@@ -234,6 +234,9 @@ fn run(cmd: &str, o: &Options) -> CliResult {
             println!("loss {loss:.5}");
             Ok(())
         }
+        // How many attack inputs positions switch on and moves change: src/pairs.rs.
+        "attack-pairs" => stardust::pairs::measure(&o.text("positions", "books/varied.txt")),
+        "attack-pairs-list" => stardust::pairs::print(&o.text("positions", "books/varied.txt")),
         "nnue-eval" => {
             // Static evaluation of each FEN on standard input (`fen` or `fen|...`):
             // score and uncertainty in centipawns, from the side to move.

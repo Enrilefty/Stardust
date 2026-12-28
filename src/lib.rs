@@ -9,6 +9,7 @@ pub mod game;
 pub mod margins;
 pub mod movegen;
 pub mod nnue;
+pub mod pairs;
 pub mod play;
 pub mod pruning;
 pub mod search;
