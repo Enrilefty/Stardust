@@ -4,6 +4,47 @@ Every network shape and training idea we have tried, what came out, and why we t
 
 **How to read it.** "Error" is the held-out loss on game positions no network trained on; lower is better. Errors are only comparable within one table, because the test positions differ. Margins are 95%. Games at a fixed number of positions a move ignore speed, so a slow network does better in them than on a clock. A shape marked *paused* lost under the conditions given; it was not trained long enough to say what it could become.
 
+## v5 while it trains (28 December 2026)
+
+The v5 network ([design](https://github.com/farilyaz/Stardust/blob/attack-pairs/NETWORK-5.md)) trains on one RTX 4090 towards 10 billion Leela positions at about 500,000 a second. Its copies are tested on the slow cores and two fast cores of the same machine, one game to a core, both engines of a game on that core.
+
+**Against v3's network, both in the new search.** Equal positions means 30,000 a move.
+
+| Copy | Test | Games | Result | Elo |
+|---|---|---:|---|---:|
+| 0.67 billion | equal positions | 200 | +61 =56 -83 | -38 ± 36 |
+| 1 billion | equal positions | 400 | +141 =139 -120 | +18 ± 23 |
+| 1 billion, and 100 million more in small steps | equal positions | 400 | +131 =140 -129 | +2 ± 21 |
+| the same | 10 s + 0.1 s | 400 | +72 =128 -200 | -115 ± 22 |
+| 1.33 billion | equal positions | 200 | +82 =47 -71 | +19 ± 35 |
+
+Level at equal positions, clearly behind on a clock: v5 searched about 0.8 million positions a second there against 2.1 million, and 3 to 4 plies less deep. The 1.33 billion copy scored +53 =37 -30 (+67 ± 51) against the compact network of v4 at equal positions.
+
+**Against ten rated engines.** The 2.5 billion copy, 2 minutes + 1 second (CCRL Blitz's clock, not adjusted to this processor), one thread, 256 MB, five-piece tables, level openings with both colours, ten games each:
+
+| Opponent | CCRL Blitz | CCRL 40/15 | v5 |
+|---|---:|---:|---|
+| Stockfish 19 | 3793 | 3628 | +0 =5 -5 |
+| Reckless 0.9.0 | 3770 | 3620 | +0 =6 -4 |
+| Berserk 13 | 3725 | 3585 | +1 =4 -5 |
+| Viridithas 15.0.0 | 3679 | 3567 | +1 =5 -4 |
+| Berserk 9 | 3632 | 3510 | +2 =7 -1 |
+| Velvet 7.3.0 | 3614 | 3503 | +1 =5 -4 |
+| Stockfish 11 | 3564 | 3491 | +2 =7 -1 |
+| Koivisto 6.0 | 3488 | 3403 | +2 =6 -2 |
+| Marvin 6.3.0 | 3459 | 3403 | +3 =7 -0 |
+| Rice 7.0.0 (without tables) | 3483 | 3399 | +1 =9 -0 |
+
+43.5 of 100 points. The CCRL Blitz rating that fits best is 3570, with a 95% range of 3533 to 3607 from chance alone. This is an estimate, not a CCRL rating: other hardware, other openings, few games. Koivisto needed a one-byte fix for a crash with a table path.
+
+**What costs v5 its speed.** All its new inputs together make the same search take 2.6 times as long on this PC. Keeping their rows in the fastest memory changed nothing (2.60 to 2.58), so it is computing, not waiting. Asking the processor early for every line of a row cost more than it saved: asking for the first line only takes 8% less time. A quicker way to find the changed rows gave another 4 to 8%.
+
+**Two trainings at once do not help.** One v5 network learns 504,000 positions a second on the card, two side by side 437,000 together.
+
+**A cool-down is not worth it.** 100 million more positions in small steps lowered a copy's error by 0.1% on one test set and 2% on the other.
+
+**The compact networks of v4 after 12 hours, on the clock** (40 moves a minute, stopped early, before the search fix of 28 December): against v3's network in the same search +6 =35 -13, +3 =29 -20 and +4 =27 -21; against Stockfish 19 +0 =14 -38, +0 =17 -35 and +0 =15 -37 (compact, 32 wide, 704 neurons).
+
 ## Where it stands (27 December 2026)
 
 | Idea | Verdict | Why |
