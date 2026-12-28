@@ -586,6 +586,7 @@ pub fn nova_bucket(board: &Board) -> usize {
 }
 
 /// Attack rows by number.
+#[derive(Clone)]
 struct Rows([u32; 256], usize);
 
 impl Default for Rows {
@@ -621,6 +622,16 @@ pub struct RefreshCache {
     /// The network the entries belong to.
     owner: usize,
     entries: Vec<(Aligned, [[u64; 6]; 2])>,
+    /// Lists for the attack pairs, kept here so that no update has to blank them.
+    lists: Box<Lists>,
+}
+
+#[derive(Clone, Default)]
+struct Lists {
+    gone: Pairs,
+    come: Pairs,
+    adds: Rows,
+    subs: Rows,
 }
 
 /// Is the view of this colour flipped left to right?
@@ -1020,37 +1031,37 @@ impl Network {
         &<i8 as Lane>::of(&self.attacks)[f as usize * self.attack_width..][..self.attack_width]
     }
 
-    /// Adds and takes away attack rows, up to four a pass.
-    fn join_attacks(&self, acc: &mut [i16], mut adds: &[u32], mut subs: &[u32]) {
-        let w = self.attack_width;
-        let acc = &mut acc[..w];
-        let row = |f: u32| &self.attack_row(f)[..w];
-        while let (&[a, b, ref more @ ..], &[c, d, ref less @ ..]) = (adds, subs) {
-            let (a, b, c, d) = (row(a), row(b), row(c), row(d));
-            for i in 0..w {
-                acc[i] += a[i] as i16 + b[i] as i16 - c[i] as i16 - d[i] as i16;
+    /// Adds and takes away attack rows. A row that goes is taken from one that comes while both
+    /// are bytes, which costs one instruction, and a block of neurons stays in registers until
+    /// every row has been through it.
+    fn join_attacks(&self, acc: &mut [i16], adds: &[u32], subs: &[u32]) {
+        const TILE: usize = 128;
+        let (acc, _) = acc[..self.attack_width].as_chunks_mut::<TILE>();
+        let both = adds.len().min(subs.len());
+        for (t, acc) in acc.iter_mut().enumerate() {
+            let tile = |f: u32| -> &[i8; TILE] {
+                self.attack_row(f)[t * TILE..].first_chunk().expect("rows are whole tiles")
+            };
+            let mut sums = *acc;
+            for (&a, &s) in adds.iter().zip(subs) {
+                let (a, s) = (tile(a), tile(s));
+                for i in 0..TILE {
+                    sums[i] += a[i] as i16 - s[i] as i16;
+                }
             }
-            (adds, subs) = (more, less);
-        }
-        while let &[a, b, ref more @ ..] = adds {
-            let (a, b) = (row(a), row(b));
-            for i in 0..w {
-                acc[i] += a[i] as i16 + b[i] as i16;
+            for &a in &adds[both..] {
+                let a = tile(a);
+                for i in 0..TILE {
+                    sums[i] += a[i] as i16;
+                }
             }
-            adds = more;
-        }
-        while let &[a, b, ref more @ ..] = subs {
-            let (a, b) = (row(a), row(b));
-            for i in 0..w {
-                acc[i] -= a[i] as i16 + b[i] as i16;
+            for &s in &subs[both..] {
+                let s = tile(s);
+                for i in 0..TILE {
+                    sums[i] -= s[i] as i16;
+                }
             }
-            subs = more;
-        }
-        for &f in adds {
-            acc.iter_mut().zip(row(f)).for_each(|(x, &r)| *x += r as i16);
-        }
-        for &f in subs {
-            acc.iter_mut().zip(row(f)).for_each(|(x, &r)| *x -= r as i16);
+            *acc = sums;
         }
     }
 
@@ -1098,7 +1109,7 @@ impl Network {
         let slots = 2 * 2 * king_buckets(&self.kings);
         if cache.owner != owner || cache.entries.len() != slots {
             let empty = (self.feature_biases.clone().into(), [[0; 6]; 2]);
-            *cache = RefreshCache { owner, entries: vec![empty; slots] };
+            (cache.owner, cache.entries) = (owner, vec![empty; slots]);
         }
         let mirror = mirrored(board, view);
         let base = self.base(board, view);
@@ -1207,10 +1218,11 @@ impl Network {
                 }
             }
         }
-        let (mut gone, mut come) = (Pairs::default(), Pairs::default());
-        let (mut adds, mut subs) = (Rows::default(), Rows::default());
         if self.attack_width > 0 {
-            crate::pairs::changes(old, new, &mut gone, &mut come);
+            let Lists { gone, come, .. } = &mut *cache.lists;
+            gone.clear();
+            come.clear();
+            crate::pairs::changes(old, new, gone, come);
         }
         for view in Color::ALL {
             let from = &prev.0[view.idx() * stride..][..stride];
@@ -1252,8 +1264,9 @@ impl Network {
                 }
             }
             if self.attack_width > 0 {
-                adds.of(&come, view, mirror);
-                subs.of(&gone, view, mirror);
+                let Lists { gone, come, adds, subs } = &mut *cache.lists;
+                adds.of(come, view, mirror);
+                subs.of(gone, view, mirror);
                 let to = &mut next.0[view.idx() * stride..][..stride];
                 self.join_attacks(to, adds.all(), subs.all());
             }
