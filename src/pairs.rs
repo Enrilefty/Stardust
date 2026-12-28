@@ -196,7 +196,8 @@ pub fn changes(old: &Board, new: &Board, gone: &mut Pairs, come: &mut Pairs) {
     if moved == 0 {
         return;
     }
-    let targets = |b: &Board| b.occ() & !(b.bb(Color::White, Kind::King) | b.bb(Color::Black, Kind::King));
+    let targets =
+        |b: &Board| b.occ() & !(b.bb(Color::White, Kind::King) | b.bb(Color::Black, Kind::King));
     let (before, after) = (targets(old), targets(new));
     let add = |board: &Board, by, from, squares, out: &mut Pairs| {
         for to in Squares(squares) {
@@ -233,7 +234,8 @@ pub fn changes(old: &Board, new: &Board, gone: &mut Pairs, come: &mut Pairs) {
 
 /// Every pair of a position.
 pub fn every(board: &Board, out: &mut Pairs) {
-    let targets = board.occ() & !(board.bb(Color::White, Kind::King) | board.bb(Color::Black, Kind::King));
+    let targets =
+        board.occ() & !(board.bb(Color::White, Kind::King) | board.bb(Color::Black, Kind::King));
     for from in Squares(targets) {
         let Some(by) = board.piece_at(from) else { continue };
         for to in Squares(reach(board, by, from, targets)) {

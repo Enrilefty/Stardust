@@ -2,6 +2,8 @@
 
 Decided on 28 December 2026. Goal: the strongest network we can train, at most 200 MB, first for 10 billion positions, then for 500 billion or more while it keeps improving. A plan, not a result: nothing here is trained yet.
 
+![The v5 network](assets/paper/network-5.png)
+
 ## Layout
 
 Every side sees the board as its own: own pieces first, mirrored when its king stands on files e to h.
@@ -10,12 +12,30 @@ Every side sees the board as its own: own pieces first, mirrored when its king s
 |---|---|---|---|
 | Piece on a square, for each king square and each of 4 classes of opposing material | 90,112 | 92.3 MB | King squares: Stockfish and others. Material classes: Triumviratus, then Stockfish 18 to 20, each with its own classes |
 | Attack pairs: which piece attacks or protects which, from where to where (`src/pairs.rs`) | 54,236 | 55.5 MB | Known in most top engines; the numbering is ours |
-| Exchange verdicts: on this square, this piece is lost, or its exchange is even | 1,280 | 1.3 MB | **Ours**; grew out of our en-prise inputs of December |
-| Pawn pairs on the same or neighbouring files, and passed pawns | about 4,700 | 4.8 MB | Pawn pairs: Pawnocchio. Passed pawns: Triumviratus |
-| Material of both sides as a whole | about 2,000 | 2.0 MB | Proposed by lucario6607 for Stockfish in 2026 |
-| **Total** | **about 152,000** | **about 156 MB** | |
+| Exchange verdicts: on this square, this piece is lost, or its exchange is even | 1,280 | 1.3 MB | Our form, after our en-prise inputs of December. Relatives: Giraffe (2015) gave its network the cheapest attacker and defender of each square; Monty's move network marks each piece as attacked, defended or both |
+| Pawn pairs on the same or neighbouring files, and passed pawns | 1,584 | 1.6 MB | Pawn pairs: Pawnocchio. Passed pawns: Triumviratus |
+| Material of both sides as a whole | 2,998 | 3.1 MB | Proposed by lucario6607 for Stockfish in 2026 |
+| **Total** | **150,210** | **153.8 MB** | |
 
 Then 1,024 neurons a side, pairwise products, 32 neurons, 32 neurons, and two outputs: the score and **how wrong it may be**. The second steers our pruning and is ours. The small layers exist 32 times, chosen by the number of pieces and by who has a queen.
+
+The exact numbering is at the top of `src/inputs.rs`; `scripts/inputs.py` is a second version, alike on 5,000 positions. On average 64 rows are on for a side, and a legal move changes 10.7: 2.07 of the pieces, 6.03 attack pairs, 0.96 verdicts, 1.45 pawn pairs, 0.03 passed pawns, 0.14 material (1,000 positions; 5.1% of moves change the king square or material class instead, which recounts the piece rows).
+
+## Which inputs earned their place
+
+Tested on 4,886 positions not in check, where version 3's evaluation can be compared with a search of a million positions. How much more of its squared error does a simple linear fit explain with each addition (10-fold, neighbouring positions kept together, 95%)?
+
+| Added | Explains more |
+|---|---|
+| Exchange verdicts (lost, even), over the score alone | **+1.49% ± 1.08%** |
+| Value of the best capture, over the score alone | +2.40% ± 1.49% |
+| Value of the best capture, over the verdicts | +1.21% ± 1.13% |
+| Quiet forks one move away, over the verdicts | −0.01% ± 0.27% |
+| Protected but attacked more often, over the verdicts | −0.13% ± 0.05% |
+| Protected only by pinned pieces, over the verdicts | −0.02% ± 0.49% |
+| One piece protecting several, over the verdicts | −0.13% ± 0.07% |
+
+Quiet checks, trapped pieces and single quiet threats gave nothing either (−0.04% to −0.11% over the score, first test without margins). So the verdicts stay and the rest is left out. Limits: a linear fit; positions where our test versions disagreed about the move; the attack pairs may already carry part of what the verdicts say, which only the training test can show.
 
 ## Why 1,024 neurons and not more
 
@@ -50,7 +70,7 @@ If the score from the pieces alone is already far enough above the window, the a
 
 ## What could be new enough for a paper
 
-1. Exchange verdicts as inputs. We found no other engine with them, in the sources checked so far.
+1. The combination: verdicts next to full attack pairs, with a test of what each adds. The single parts are known or have relatives.
 2. A network that states its own expected error, used by the pruning and by the first look.
 3. An honest account of a small budget: strength against positions trained, and against speed.
 
