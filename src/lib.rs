@@ -16,6 +16,7 @@ pub mod selfplay;
 pub mod server;
 pub mod syzygy;
 pub mod train;
+pub mod tries;
 pub mod tt;
 pub mod types;
 pub mod uci;

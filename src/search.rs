@@ -177,6 +177,7 @@ pub struct Searcher {
     /// The larger tree of 2.0.0, without the rules added on 2026-12-27. StarWanderer always has
     /// it: those rules are hand-written pruning, which that engine does without.
     pub careful: bool,
+    pub tries: crate::tries::Tries,
     /// How a dead verdict is used: 0 searches the node shallower; 1 does too,
     /// but at most once on any path from the root; 2 keeps the node's depth and
     /// reduces its late moves one ply more instead; 4 searches it shallower and
@@ -311,6 +312,7 @@ impl Searcher {
             pruning: Pruning::builtin(),
             worth: None,
             careful: false,
+            tries: Default::default(),
             worth_mode: 0,
             worth_random: 400,
             worth_path: [false; MAX_PLY + 2],
@@ -450,6 +452,7 @@ impl Searcher {
                 h.worth = self.worth.clone();
                 h.worth_mode = self.worth_mode;
                 h.careful = self.careful;
+                h.tries = self.tries;
                 h.worth_random = self.worth_random;
                 h.worth_prune_depth = self.worth_prune_depth;
                 h.pruning = self.pruning;
@@ -1352,7 +1355,17 @@ impl Searcher {
         }
         let killers = self.killers[ply];
         let quiets = self.quiet_tables(board, ply);
-        let mut picker = Picker::new(&moves, |m| self.order(board, m, tt_move, &killers, &quiets));
+        let t = self.tries;
+        let hung = if t.esc > 0.0 && !in_check { board.hanging() } else { 0 };
+        let mut skipped = false;
+        let mut picker = Picker::new(&moves, |m| {
+            let o = self.order(board, m, tt_move, &killers, &quiets);
+            if hung & m.from().bb() != 0 && m.is_quiet() && o < 100_000 {
+                o + t.esc as i32
+            } else {
+                o
+            }
+        });
         let original_alpha = alpha;
         let (mut best, mut best_move) = (-INF, Move::NONE);
         let (mut tried, mut n_tried) = ([Move::NONE; 64], 0);
@@ -1375,23 +1388,27 @@ impl Searcher {
                 && self.worth_mode != 6
                 && !board.gives_check(m, checks.get_or_insert_with(|| board.check_info()))
             {
+                let holds = t.hold == 0.0 || best >= eval.score - (SCALE * t.hold) as i32;
                 if quiet
                     && self.pruning.reaches(depth, 2)
-                    && (index as i32 * 5 > self.pruning.move_count(depth, improving) * count
+                    && (holds
+                        && index as i32 * 5 > self.pruning.move_count(depth, improving) * count
                         || !pv_node
                             && eval.score + bold(self.pruning.futility(depth, eval.uncertainty))
                                 <= alpha)
                 {
                     // Neither reason goes away, so every quiet move left goes at once,
                     // except those that give check.
+                    skipped = true;
                     if let Some(info) = &checks {
                         picker.retain(|m| !m.is_quiet() || board.gives_check(m, info));
                     }
                     continue;
                 }
-                if quiet && self.pruning.reaches(depth, 3) {
+                if quiet && holds && self.pruning.reaches(depth, 3) {
                     let h = self.quiet_history(board, m, ply);
                     if h < self.pruning.history(depth) {
+                        skipped = true;
                         continue;
                     }
                     history = Some(h);
@@ -1552,6 +1569,9 @@ impl Searcher {
             }
         }
 
+        if t.floor > 0.0 && skipped && best < original_alpha {
+            best = best.max(eval.score.min(original_alpha));
+        }
         // Only the excluded move was legal.
         if !excluded.is_none() {
             return if best == -INF { original_alpha } else { best };
