@@ -7,12 +7,6 @@
     python3 kaggle/launch.py nova [HOURS] [ROUND] # train Nova on Leela months; round 2+ continues the last round (GPU)
     python3 kaggle/launch.py v3 [HOURS] [ROUND]   # the fast 1024 net on Leela data, 5-10 hour checked rounds (GPU)
     python3 kaggle/launch.py tune                # retune the 41 search settings (CPU)
-    python3 kaggle/launch.py worth  [SEED...]    # move-pruner labels: every legal move judged by a depth-16 search (CPU)
-    python3 kaggle/launch.py harvest [SEED...]   # the same, named stardust-harvest-SEED: only these feed rounds
-    python3 kaggle/launch.py worth-round N       # label, train, screen and play round N against round N-1 (CPU)
-    python3 kaggle/launch.py worth-data FILE...  # upload search-worthiness labels made elsewhere
-    python3 kaggle/launch.py worth-train         # train on every label so far, then screen thresholds
-                                                 # and play the best at 60+0.6 (CPU)
     python3 kaggle/launch.py train  [HOURS]      # train on the dataset and every finished
                                                  # self-play notebook (GPU)
     python3 kaggle/launch.py match TEST [BASE] [TC] [SEED]  # a search change by games: TEST vs BASE (its parent) under CCRL-like conditions, 40/60 (TC 40/900 is CCRL's own), SPRT (CPU)
@@ -49,7 +43,6 @@ def username():
 
 USER = username()
 DATASET = f"{USER}/stardust-positions"
-WORTH_DATA = f"{USER}/stardust-worth-labels"
 
 
 def notebook(name, settings):
@@ -121,9 +114,6 @@ def exists(dataset):
 
 if what == "data":
     upload(DATASET, sys.argv[2:])
-elif what == "worth-data":
-    # Every file must be named worth-*.bin; a new version replaces the old files.
-    upload(WORTH_DATA, sys.argv[2:])
 elif what == "gen":
     for seed in sys.argv[2:]:
         push(f"stardust-gen-{seed}", f"stardust-gen-{seed}",
@@ -238,25 +228,6 @@ elif what == "tune":
     src = sys.argv[2] if len(sys.argv) > 2 else ""
     push("stardust-tune" + ("-nova" if src else ""), "stardust-tune" + ("-nova" if src else ""),
          notebook("tune.ipynb", {}), gpu=False, kernels=[f"{USER}/{src}"] if src else [])
-elif what == "worth":
-    for seed in sys.argv[2:] or ["1"]:
-        push(f"stardust-worth-{seed}", f"stardust-worth-{seed}",
-             notebook("worth.ipynb", {"SEED": int(seed)}), gpu=False)
-elif what == "harvest":
-    # The newest finished round is attached, so its champion pruner plays the games.
-    done = lambda k: "COMPLETE" in kaggle("kernels", "status", k)
-    rounds = sorted((k for k in mine("stardust-worth-round-") if done(k)), key=lambda k: int(k.rsplit("-", 1)[1]))
-    for seed in sys.argv[2:] or ["1"]:
-        push(f"stardust-harvest-{seed}", f"stardust-harvest-{seed}",
-             notebook("worth.ipynb", {"SEED": int(seed), "DECIDE": 4}), gpu=False, kernels=rounds[-1:])
-elif what == "worth-round":
-    # Round N: the last round (its champion and labels) and every finished harvest.
-    n = int(sys.argv[2])
-    done = lambda k: "COMPLETE" in kaggle("kernels", "status", k)
-    kernels = [k for k in mine("stardust-harvest-") if done(k)]
-    rounds = [k for k in mine("stardust-worth-round-") if int(k.rsplit("-", 1)[1]) < n and done(k)]
-    push(f"stardust-worth-round-{n}", f"stardust-worth-round-{n}",
-         notebook("worth-round.ipynb", {"ROUND": n}), gpu=False, kernels=kernels + rounds)
 elif what == "match":
     # One search change judged by games: TEST against BASE (default TEST's parent) at TC.
     named = {k: v for k, v in (a.split("=", 1) for a in sys.argv[2:] if a.startswith(("net=", "basenet=", "test=", "base=")))}
@@ -310,11 +281,6 @@ elif what == "losses":
     trial = int(os.environ.get("GAMES", 0))
     slug = f"stardust-losses-{ref}" + ("-trial" if trial else "")
     push(slug, slug, notebook("losses.ipynb", {"REF": ref, "GAMES": trial}), gpu=False, kernels=[f"{USER}/{k}" for k in sys.argv[3:]])
-elif what == "worth-train":
-    # One model from the labels of every finished worth notebook.
-    done = [k for k in mine("stardust-worth-") if not k.endswith("-train") and "COMPLETE" in kaggle("kernels", "status", k)]
-    push("stardust-worth-train", "stardust-worth-train", notebook("worth-train.ipynb", {}), gpu=False,
-         sources=[WORTH_DATA] if exists(WORTH_DATA) else [], kernels=done)
 elif what == "train":
     # Continues the installed network on all the data so far.
     hours = float(sys.argv[2]) if len(sys.argv) > 2 else 3.0

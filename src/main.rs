@@ -8,7 +8,6 @@ use stardust::pruning::Pruning;
 use stardust::search::{Limits, Searcher};
 use stardust::selfplay::{self, DataOptions, MatchOptions, Player, Tally};
 use stardust::train;
-use stardust::worth::Worth;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
@@ -26,12 +25,8 @@ const USAGE: &str = "usage: stardust [command] [--option value ...]
   blame               the position each search took its score from, for fen|score lines from
                       standard input: --out --nodes --threads --net
   convert             text positions to binary: --data (- for standard input) --out
-  worth-eval          search-worthiness probability of --fen with --worth (version 4: --depth --margin --uncertainty)
-  depth-check         nodes and time to --depth with and without --worth, and agreement with a
-                      search --extra plies deeper, on --count self-play positions (--seed --net)
   compare-nets        how two networks differ on --count self-play positions: static scores and
                       the move each picks at --depth (--a --b --seed --csv)
-  gen-worth           search-worthiness labels: --out --count --depth --shallow --seed --threads --tree --decide (4: move labels; 2, 3: older node labels) --worth (champion pruner for the games and --tree positions) --net
   train-nnue          --data --out --hidden --epochs --threads --kings flat|buckets
   nnue-loss           loss of --net on the first --count positions of --data (.bin)
   learn-pruning       as gen-positions, plus --rate; --games counts pairs
@@ -146,47 +141,6 @@ fn run(cmd: &str, o: &Options) -> CliResult {
         "convert" => {
             train::convert(&o.text("data", "positions.txt"), &o.text("out", "positions.bin"))
         }
-        "gen-worth" => stardust::worth::generate(
-            &o.text("out", "worth.bin"),
-            o.get("count", 1000usize)?,
-            o.get("depth", 16)?,
-            o.get("shallow", 6)?,
-            o.get("seed", 1)?,
-            o.get("threads", 1usize)?,
-            o.get("tree", 75usize)?,
-            o.get("decide", 0usize)?,
-            o.evaluator("net")?,
-            match o.text("worth", "").as_str() {
-                "" => None,
-                path => Some(std::sync::Arc::new(stardust::worth::Worth::load(path)?)),
-            },
-        )
-        .map_err(|e| e.to_string()),
-        "worth-eval" => {
-            let w = stardust::worth::Worth::load(&o.text("worth", "stardust.worth"))?;
-            let board = stardust::board::Board::from_fen(
-                &o.text("fen", "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"),
-            )?;
-            let acc = match &w.own {
-                Some(own) => own.ft.refresh(&board),
-                None => o.evaluator("net")?.network().ok_or("needs an NNUE")?.refresh(&board),
-            };
-            if let (true, Some(own)) = (w.decides, &w.own) {
-                // Version 4: both outputs, in the context given.
-                let context = stardust::worth::context(
-                    o.get("depth", 6)?,
-                    o.get("margin", 0)?,
-                    o.get("uncertainty", 0)?,
-                );
-                let [worthy, safe] = w.probabilities(&own.first(&acc, &board), &context);
-                let verdict = w.decide(&own.first(&acc, &board), &context);
-                println!("worthy {worthy:.6} safe {safe:.6} {verdict:?}");
-                return Ok(());
-            }
-            let p = w.probability(&acc, &board);
-            println!("{p:.6} {:?}", w.judge(p));
-            Ok(())
-        }
         "learn-pruning" => {
             let rate = o.get("rate", 0.008)?;
             selfplay::learn_pruning(&data("stardust.prune")?, Pruning::builtin(), rate)
@@ -279,7 +233,6 @@ fn run(cmd: &str, o: &Options) -> CliResult {
             Ok(())
         }
         "epd" => run_epd(cmd, o),
-        "depth-check" => depth_check(o),
         "compare-nets" => compare_nets(o),
         _ => Err(format!("unknown command {cmd}\n{USAGE}")),
     }
@@ -326,9 +279,6 @@ fn run_epd(_cmd: &str, o: &Options) -> CliResult {
     }
     let movetime: u64 = o.get("movetime", 1000)?;
     let threads: usize = o.get("threads", 1)?;
-    let worth_file = o.text("worth", "");
-    let worth_model =
-        if !worth_file.is_empty() { Some(Arc::new(Worth::load(&worth_file)?)) } else { None };
 
     let content = std::fs::read_to_string(&file).map_err(|e| format!("cannot read {file}: {e}"))?;
     let lines = content.lines();
@@ -365,9 +315,6 @@ fn run_epd(_cmd: &str, o: &Options) -> CliResult {
         // Set up searcher
         let mut searcher = Searcher::new(64, evaluator.clone());
         searcher.set_threads(threads);
-        if let Some(ref w) = worth_model {
-            searcher.worth = Some(w.clone());
-        }
         let limits = Limits::movetime(movetime);
 
         // Search
@@ -417,89 +364,11 @@ fn bench() {
     for fen in FENS {
         let board = Board::from_fen(fen).expect("bench FEN is valid");
         let mut s = Searcher::new(16, Evaluator::builtin());
-        stardust::variant::apply(&mut s);
         let limits = Limits { depth: Some(12), ..Default::default() };
         nodes += s.search(&board, &[], limits, |_| {}).nodes;
     }
     let secs = start.elapsed().as_secs_f64();
     println!("{nodes} nodes {:.0} nps", nodes as f64 / secs);
-}
-
-/// Does a search-worthiness model buy depth? Each position is searched to the
-/// same depth with and without it, and once more without it a few plies
-/// deeper as a reference for the move.
-fn depth_check(o: &Options) -> Result<(), String> {
-    let worth = std::sync::Arc::new(stardust::worth::Worth::load(&o.get("worth", String::new())?)?);
-    let depth = o.get("depth", 14i32)?;
-    let extra = o.get("extra", 3i32)?;
-    let count = o.get("count", 40usize)?;
-    let mode = o.get("mode", 0u8)?;
-    let random = o.get("random", 400u64)?;
-    let prune_depth = o.get("prune-depth", 4i32)?;
-    let mut rng = stardust::types::Rng(o.get("seed", 1u64)?.wrapping_mul(0x9E37_79B9) | 1);
-    let evaluator = match o.0.get("net") {
-        Some(path) => Evaluator::Nnue(std::sync::Arc::new(Network::load(path)?)),
-        None => Evaluator::builtin(),
-    };
-    let mut player = Searcher::new(16, evaluator.clone());
-    let search = |board: &Board, d: i32, model: bool| {
-        let mut s = Searcher::new(64, evaluator.clone());
-        if model {
-            s.worth = Some(worth.clone());
-            s.worth_mode = mode;
-            s.worth_random = random;
-            s.worth_prune_depth = prune_depth;
-        }
-        let start = Instant::now();
-        let r = s.search(board, &[], Limits { depth: Some(d), ..Default::default() }, |_| {});
-        (r.nodes, start.elapsed().as_secs_f64(), r.best)
-    };
-    let (mut n0, mut n1, mut t0, mut t1, mut agree0, mut agree1, mut done) =
-        (0, 0, 0.0, 0.0, 0, 0, 0);
-    // One ply less without the model: the cheap way to save nodes, to compare with.
-    let (mut n_less, mut t_less, mut agree_less) = (0, 0.0, 0);
-    while done < count {
-        let mut board = selfplay::random_opening(&mut rng, &mut player, 300);
-        let plies = 4 + rng.below(50);
-        for _ in 0..plies {
-            let fast = Limits { nodes: Some(3000), ..Default::default() };
-            let best = player.search(&board, &[], fast, |_| {}).best;
-            if best == stardust::types::Move::NONE {
-                break;
-            }
-            board.make_move(best);
-        }
-        if board.legal_moves().is_empty() {
-            continue;
-        }
-        let (a, ta, ma) = search(&board, depth, false);
-        let (b, tb, mb) = search(&board, depth, true);
-        let (c, tc, mc) = search(&board, depth - 1, false);
-        let (_, _, reference) = search(&board, depth + extra, false);
-        n_less += c;
-        t_less += tc;
-        agree_less += (mc == reference) as usize;
-        n0 += a;
-        n1 += b;
-        t0 += ta;
-        t1 += tb;
-        agree0 += (ma == reference) as usize;
-        agree1 += (mb == reference) as usize;
-        done += 1;
-    }
-    println!(
-        "depth {depth}, {count} positions: nodes {:.3}x, time {:.3}x with the model; \
-         same move as depth {}: {agree0} without, {agree1} with",
-        n1 as f64 / n0 as f64,
-        t1 / t0,
-        depth + extra
-    );
-    println!(
-        "  one ply less without the model: nodes {:.3}x, time {:.3}x; same move {agree_less}",
-        n_less as f64 / n0 as f64,
-        t_less / t0
-    );
-    Ok(())
 }
 
 /// How differently two evaluation networks see the same positions: their static

@@ -115,8 +115,6 @@ To run the website on your own computer, use `cargo run --release -- serve` and 
 | [`web`](web), [`wasm`](wasm) | The website and the browser build |
 | [`docs`](docs/README.md) | Notes, experiments, costs and match records |
 
-The downloads also include `starwanderer`, an experimental and weaker engine from an idea that [did not work out](PAPER.md#82-learning-decisions-five-failures).
-
 ## Contributing
 
 People and AI agents are both welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md); [AGENTS.md](AGENTS.md) is a map of the code. Everyone who has helped is in [AUTHORS](AUTHORS).

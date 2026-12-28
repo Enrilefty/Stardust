@@ -5,8 +5,7 @@
 #
 #   tools/quick.sh                          # this build against itself (a sanity check)
 #   tools/quick.sh new.nnue                 # a new evaluation network vs the installed one
-#   tools/quick.sh new.nnue new.worth       # with a search-worthiness model
-#   SF=3190 tools/quick.sh new.nnue w.worth # against Stockfish at that Elo
+#   SF=3190 tools/quick.sh new.nnue         # against Stockfish at that Elo
 #
 # BASE=other.nnue picks another baseline; THREADS=4 limits the cores; TC=10+0.1
 # changes the clock; MS=20 plays a fixed time per move instead, for a fast screen
@@ -15,11 +14,10 @@ set -e
 if [ -n "$MS" ]; then LIMIT="--movetime $MS"; else LIMIT="--tc ${TC:-40/60}"; fi
 cd "$(dirname "$0")/.."
 NET=$(realpath "${1:-nets/stardust.nnue}")
-WORTH=${2:+$(realpath "$2")}
 BASE=$(realpath "${BASE:-nets/stardust.nnue}")
 THREADS=${THREADS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu)}
 RUSTFLAGS="${RUSTFLAGS:--C target-cpu=native}" cargo build --release -q
-A="Threads=1,Hash=256,EvalFile=$NET${WORTH:+,WorthFile=$WORTH}"
+A="Threads=1,Hash=256,EvalFile=$NET"
 if [ -n "$SF" ]; then
   B_BIN=$(command -v stockfish); B="Threads=1,Hash=256,UCI_LimitStrength=true,UCI_Elo=$SF"
 else

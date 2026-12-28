@@ -438,7 +438,7 @@ Elo at 60 s + 0.6 s against the version of that day unless said otherwise. **A r
 
 ### The learned move pruner (StarWanderer)
 
-A second network that decided which moves deserve a search. **Concluded in December 2026: it never beat the hand-written rules.**
+A second network that decided which moves deserve a search. **Concluded in December 2026: it never beat the hand-written rules.** Its code left `main` on 29 December; [MOVE-PRUNER.md](archive/MOVE-PRUNER.md) keeps how it worked, how it was trained and where the code is.
 
 | Version | Result |
 |---|---|

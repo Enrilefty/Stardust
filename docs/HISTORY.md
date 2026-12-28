@@ -147,7 +147,7 @@ The issue tracker on GitHub lists open work with what "done" means. The main thr
 
 # The two-model stack, as it was
 
-The description that guided the work until v5. The learned move pruner has ended.
+The description that guided the work until v5. The learned move pruner has ended and its code is no longer on `main`; see [MOVE-PRUNER.md](archive/MOVE-PRUNER.md).
 
 **The stack (the project's research focus; keep all work on it):**
 1. **Evaluator:** a 1024-wide NNUE (`src/nnue.rs`, `nets/stardust.nnue`). Train it further on Kaggle (`kaggle/train.ipynb`, warm start from the installed file) until it beats the archived 512 network, then keep growing it as data allows.

@@ -85,97 +85,14 @@ pub struct Report {
 
 /// Entries in each thread's evaluation cache (a power of two).
 const EVAL_CACHE: usize = 1 << 18;
-/// Entries in each thread's search-worthiness cache (a power of two).
-const WORTH_CACHE: usize = 1 << 14;
-
-/// A node where the search asks the search-worthiness model, with its context.
-#[derive(Clone, Copy, Debug)]
-pub struct Sample {
-    pub board: Board,
-    pub depth: i32,
-    /// The node's alpha, and its static score minus alpha, for the side to move.
-    pub alpha: i32,
-    pub margin: i32,
-    pub uncertainty: i32,
-}
-
-/// A node the search really met, searched there three ways with the same
-/// window and table (`gen-worth --decide 3`): does it end above alpha when
-/// searched shallower (as a dead verdict would), at its depth, and 3 deeper?
-#[derive(Clone, Copy, Debug)]
-pub struct Probe {
-    pub sample: Sample,
-    pub reduced: bool,
-    pub normal: bool,
-    pub deeper: bool,
-}
-
-/// What a node's search returned, recorded while sampling: with the window it
-/// was searched in, the score is exact, a lower bound or an upper bound.
-#[derive(Clone, Copy, Debug)]
-pub struct NodeResult {
-    pub hash: u64,
-    pub depth: i8,
-    pub bound: Bound,
-    pub score: i32,
-}
-/// Node results are kept up to this remaining depth.
-pub const RESULT_MAX_DEPTH: i32 = 16;
-const MAX_RESULTS: usize = 1 << 23;
-const MAX_SAMPLES: usize = 1 << 18;
-const WORTH_MIN_DEPTH: i32 = 2;
-const WORTH_MAX_DEPTH: i32 = 10;
-const WORTH_DEPTHS: std::ops::RangeInclusive<i32> = WORTH_MIN_DEPTH..=WORTH_MAX_DEPTH;
-const WORTH_BUCKETS: usize = (WORTH_MAX_DEPTH - WORTH_MIN_DEPTH + 1) as usize;
-
-/// Model verdicts at the remaining search depth, before any dead-position reduction.
-#[derive(Clone, Copy, Default)]
-pub(crate) struct WorthCounts {
-    pub worthy: u64,
-    pub dead: u64,
-    pub unsure: u64,
-}
-
-impl WorthCounts {
-    pub fn add(&mut self, other: Self) {
-        self.worthy += other.worthy;
-        self.dead += other.dead;
-        self.unsure += other.unsure;
-    }
-}
-
 pub struct Searcher {
     pub tt: Arc<Table>,
     /// Extra searchers that share the table, one per extra thread.
     helpers: Vec<Searcher>,
     pub evaluator: Evaluator,
     pub pruning: Pruning,
-    /// The search-worthiness model: positions it calls worthy are never pruned.
-    pub worth: Option<Arc<crate::worth::Worth>>,
-    /// The larger tree of 2.0.0, without the rules added on 2026-12-27. StarWanderer always has
-    /// it: those rules are hand-written pruning, which that engine does without.
+    /// The larger tree of 2.0.0, without the rules added on 2026-12-27.
     pub careful: bool,
-    /// How a dead verdict is used: 0 searches the node shallower; 1 does too,
-    /// but at most once on any path from the root; 2 keeps the node's depth and
-    /// reduces its late moves one ply more instead; 4 searches it shallower and
-    /// again at full depth when that would change the parent's choice; 5 asks
-    /// it about each move instead (a move model, `gen-worth --decide 4`) and
-    /// leaves out the moves it calls dead, alongside the usual pruning; 6 does
-    /// the same in place of the usual move pruning; 3 (a control) ignores the
-    /// model and calls `worth_random` nodes in 1000 dead at random.
-    pub worth_mode: u8,
-    /// For mode 3: how many nodes in 1000 are called dead.
-    pub worth_random: u64,
-    /// Whether a node on the path to this ply was searched shallower as dead.
-    worth_path: [bool; MAX_PLY + 2],
-    /// Moves the move pruner (modes 5 and 6) left out, for reports.
-    pub moves_pruned: u64,
-    /// The move pruner leaves a dead move out only with at most this many plies
-    /// left; higher up it reduces it instead.
-    pub worth_prune_depth: i32,
-    /// Set while a dead node at this ply is searched shallower first (mode 4).
-    worth_verify: [bool; MAX_PLY + 2],
-    worth_counts: [WorthCounts; WORTH_BUCKETS],
     /// How many best lines to search and report (UCI `MultiPV`). Helper
     /// threads keep 1: they only fill the shared table.
     pub multipv: usize,
@@ -205,27 +122,6 @@ pub struct Searcher {
     /// Boards on the current line, and which of them have an accumulator.
     line: Vec<Board>,
     ready: Vec<bool>,
-    /// The search-worthiness network's own accumulators (version 3 models),
-    /// kept up to date lazily like the evaluator's.
-    worth_acc: Vec<Accumulator>,
-    worth_ready: Vec<bool>,
-    worth_refresh: RefreshCache,
-    /// When set, every position the search-worthiness model would be asked
-    /// about is kept here (for `gen-worth`, which labels them).
-    pub sampling: bool,
-    /// When nonzero, about one asked node in this many is probed (see Probe),
-    /// at most `probe_cap` of each depth per search.
-    pub probing: u64,
-    pub probe_cap: usize,
-    pub probes: Vec<Probe>,
-    probe_rng: u64,
-    in_probe: bool,
-    probe_count: [usize; 16],
-    pub samples: Vec<Sample>,
-    /// While sampling, what every node at remaining depth 1..=RESULT_MAX_DEPTH returned.
-    pub results: Vec<NodeResult>,
-    /// Each node's remaining depth once extensions and hindsight are applied.
-    node_depth: [i32; MAX_PLY + 2],
     keys: Vec<u64>,
     pv: Vec<Vec<Move>>,
     limits: Limits,
@@ -239,12 +135,6 @@ pub struct Searcher {
     aborted: bool,
     /// Raw evaluations by position hash; see `evaluate`.
     eval_cache: Vec<(u64, Eval)>,
-    /// The move pruner's probability by position hash (context-free models
-    /// only), and which model filled it: positions recur every iteration. It
-    /// holds only the probability, since a cache of first-layer sums (4 MB)
-    /// pushed the search's own data out of the CPU cache.
-    worth_cache: Vec<(u64, f32)>,
-    worth_owner: usize,
     /// The network the cached scores came from (0 for the classic evaluation).
     cache_owner: usize,
 }
@@ -283,18 +173,8 @@ impl Searcher {
             helpers: Vec::new(),
             evaluator,
             pruning: Pruning::builtin(),
-            worth: None,
             careful: false,
-            worth_mode: 0,
-            worth_random: 400,
-            worth_path: [false; MAX_PLY + 2],
-            worth_verify: [false; MAX_PLY + 2],
-            moves_pruned: 0,
-            worth_prune_depth: 4,
-            worth_counts: [WorthCounts::default(); WORTH_BUCKETS],
             eval_cache: filled(EVAL_CACHE, (0, Eval { score: 0, uncertainty: 0 })),
-            worth_cache: vec![(0, 0.0); WORTH_CACHE],
-            worth_owner: usize::MAX,
             cache_owner: usize::MAX,
             multipv: 1,
             root_skip: Vec::new(),
@@ -315,19 +195,6 @@ impl Searcher {
             refresh: RefreshCache::default(),
             line: vec![Board::startpos(); MAX_PLY + 2],
             ready: vec![false; MAX_PLY + 2],
-            worth_acc: vec![Accumulator::default(); MAX_PLY + 2],
-            worth_ready: vec![false; MAX_PLY + 2],
-            worth_refresh: RefreshCache::default(),
-            sampling: false,
-            probing: 0,
-            probe_cap: 40,
-            probes: Vec::new(),
-            probe_rng: 0x2545_F491_4F6C_DD1D,
-            in_probe: false,
-            probe_count: [0; 16],
-            samples: Vec::new(),
-            results: Vec::new(),
-            node_depth: [0; MAX_PLY + 2],
             keys: Vec::new(),
             pv: vec![Vec::new(); MAX_PLY + 2],
             limits: Limits::default(),
@@ -341,7 +208,6 @@ impl Searcher {
     }
 
     pub fn clear(&mut self) {
-        self.probe_count = [0; 16];
         self.tt.clear();
         self.clear_history();
         self.helpers.iter_mut().for_each(Searcher::clear_history);
@@ -379,9 +245,6 @@ impl Searcher {
         limits: Limits,
         mut info: impl FnMut(&Report),
     ) -> Report {
-        if self.worth.is_some() {
-            self.worth_counts.fill(WorthCounts::default());
-        }
         self.tt.new_search();
         // In a timed search with tablebases, the tables pick the move outright,
         // unless the root moves are restricted.
@@ -419,11 +282,7 @@ impl Searcher {
             for h in &mut helpers {
                 h.shown_nodes.store(0, Ordering::Relaxed);
                 h.evaluator = self.evaluator.clone();
-                h.worth = self.worth.clone();
-                h.worth_mode = self.worth_mode;
                 h.careful = self.careful;
-                h.worth_random = self.worth_random;
-                h.worth_prune_depth = self.worth_prune_depth;
                 h.pruning = self.pruning;
                 h.stop = done.clone();
                 let helper_limits = Limits {
@@ -431,30 +290,14 @@ impl Searcher {
                     searchmoves: limits.searchmoves.clone(),
                     ..Default::default()
                 };
-                scope.spawn(move || {
-                    if h.worth.is_some() {
-                        h.worth_counts.fill(WorthCounts::default());
-                    }
-                    h.run(board, history, helper_limits, |_| {})
-                });
+                scope.spawn(move || h.run(board, history, helper_limits, |_| {}));
             }
             let report = self.run(board, history, limits, info);
             done.store(true, Ordering::Relaxed);
             report
         });
-        if self.worth.is_some() {
-            for h in &helpers {
-                for (counts, helper) in self.worth_counts.iter_mut().zip(h.worth_counts) {
-                    counts.add(helper);
-                }
-            }
-        }
         self.helpers = helpers;
         Report { nodes: self.nodes + self.helpers.iter().map(|h| h.nodes).sum::<u64>(), ..report }
-    }
-
-    pub(crate) fn worth_counts(&self) -> impl Iterator<Item = (i32, WorthCounts)> + '_ {
-        WORTH_DEPTHS.zip(self.worth_counts)
     }
 
     fn run(
@@ -566,31 +409,12 @@ impl Searcher {
         kept
     }
 
-    /// The score of a null-window search of `board` around `alpha` to `depth`
-    /// (above `alpha` or not), for labelling moves (`gen-worth --decide 4`);
-    /// None when it needs more than `nodes`.
-    pub fn window(
-        &mut self,
-        board: &Board,
-        history: &[u64],
-        alpha: i32,
-        depth: i32,
-        nodes: u64,
-    ) -> Option<i32> {
-        let limits = Limits { depth: Some(depth), nodes: Some(nodes), ..Default::default() };
-        self.prepare(board, history, limits);
-        self.root_depth = depth;
-        let s = self.negamax(board, alpha, alpha + 1, depth, 0, false);
-        (!self.aborted).then_some(s)
-    }
-
     /// Sets up a search from `board`: limits, counters, repetition keys, accumulators.
     fn prepare(&mut self, board: &Board, history: &[u64], limits: Limits) {
         self.start = Instant::now();
         self.pondering = self.ponder.load(Ordering::Relaxed);
         self.limits = limits;
         self.nodes = 0;
-        self.moves_pruned = 0;
         self.seldepth = 0;
         self.aborted = false;
         self.killers = [[Move::NONE; 2]; MAX_PLY + 2];
@@ -602,23 +426,12 @@ impl Searcher {
             self.eval_cache.iter_mut().for_each(|e| e.0 = 0);
             self.cache_owner = owner;
         }
-        let worth_owner = self.worth.as_ref().map_or(0, |w| Arc::as_ptr(w) as usize);
-        if worth_owner != self.worth_owner {
-            self.worth_cache.iter_mut().for_each(|e| e.0 = 0);
-            self.worth_owner = worth_owner;
-        }
         if let Some(net) = self.evaluator.network() {
             self.acc[0] = net.refresh(board);
             // Saved accumulators may belong to a network loaded since.
             self.refresh = RefreshCache::default();
             self.line[0] = *board;
             self.ready[0] = true;
-        }
-        if let Some(own) = self.worth.as_ref().and_then(|w| w.own.as_ref()) {
-            self.worth_acc[0] = own.ft.refresh(board);
-            self.worth_refresh = RefreshCache::default();
-            self.line[0] = *board;
-            self.worth_ready[0] = true;
         }
     }
 
@@ -769,47 +582,6 @@ impl Searcher {
         }
     }
 
-    /// The search-worthiness model's verdict on this position: worthy (prune
-    /// nothing), dead (search shallower) or unsure.
-    fn verdict(
-        &mut self,
-        board: &Board,
-        ply: usize,
-        context: &[f32; crate::worth::CONTEXT],
-    ) -> crate::worth::Verdict {
-        use crate::worth::Verdict;
-        let Some(w) = self.worth.clone() else { return Verdict::Unsure };
-        let slot = board.hash as usize & (WORTH_CACHE - 1);
-        let free = w.context_free();
-        if free && self.worth_cache[slot].0 == board.hash {
-            return w.judge(self.worth_cache[slot].1);
-        }
-        if let Some(own) = &w.own {
-            let known = (0..=ply).rev().find(|&p| self.worth_ready[p]).expect("the root is ready");
-            for p in known + 1..=ply {
-                let (prev, next) = self.worth_acc.split_at_mut(p);
-                let (old, new) = (&self.line[p - 1], &self.line[p]);
-                own.ft.update(&prev[p - 1], old, new, &mut next[0], &mut self.worth_refresh);
-                self.worth_ready[p] = true;
-            }
-            let first = own.first(&self.worth_acc[ply], board);
-            if free {
-                // Only the probability is kept: 12 bytes an entry, so the cache
-                // stays small enough not to push the search's own data out.
-                let p = w.probabilities(&first, context)[0];
-                self.worth_cache[slot] = (board.hash, p);
-                return w.judge(p);
-            }
-            return w.decide(&first, context);
-        }
-        let Evaluator::Nnue(net) = &self.evaluator else { return Verdict::Unsure };
-        if net.hidden != w.hidden {
-            return Verdict::Unsure;
-        }
-        self.sync_accumulators(ply);
-        w.verdict(&self.acc[ply], board)
-    }
-
     /// Starts loading what the search will ask first about the position with this hash.
     #[inline]
     fn prefetch(&self, hash: u64) {
@@ -822,7 +594,6 @@ impl Searcher {
         self.keys.push(new.hash);
         self.line[ply + 1] = *new;
         self.ready[ply + 1] = false;
-        self.worth_ready[ply + 1] = false;
     }
 
     /// Where this position's entries sit in the correction tables: its pawn
@@ -912,42 +683,7 @@ impl Searcher {
         QuietTables { plain: &self.history[board.stm.idx()], follow: [follow(1), follow(2)] }
     }
 
-    #[inline(always)]
     fn negamax(
-        &mut self,
-        board: &Board,
-        alpha: i32,
-        beta: i32,
-        depth: i32,
-        ply: usize,
-        cut_node: bool,
-    ) -> i32 {
-        if !self.sampling {
-            return self.node(board, alpha, beta, depth, ply, cut_node);
-        }
-        self.node_depth[ply] = 0;
-        let s = self.node(board, alpha, beta, depth, ply, cut_node);
-        let d = self.node_depth[ply];
-        if !self.aborted
-            && ply > 0
-            && (1..=RESULT_MAX_DEPTH).contains(&d)
-            && self.excluded[ply].is_none()
-            && !is_mate(s)
-            && self.results.len() < MAX_RESULTS
-        {
-            let bound = if s >= beta {
-                Bound::Lower
-            } else if s <= alpha {
-                Bound::Upper
-            } else {
-                Bound::Exact
-            };
-            self.results.push(NodeResult { hash: board.hash, depth: d as i8, bound, score: s });
-        }
-        s
-    }
-
-    fn node(
         &mut self,
         board: &Board,
         mut alpha: i32,
@@ -958,11 +694,10 @@ impl Searcher {
     ) -> i32 {
         self.pv[ply].clear();
         let in_check = board.in_check();
-        let careful = self.careful || self.worth_mode == 6;
+        let careful = self.careful;
         if in_check && careful {
             depth += 1;
         }
-        self.node_depth[ply] = depth;
         if depth <= 0 {
             return self.quiesce(board, alpha, beta, ply);
         }
@@ -1062,125 +797,6 @@ impl Searcher {
             && self.flat(eval.score, depth, ply)
         {
             depth -= 1;
-        }
-        self.node_depth[ply] = depth;
-
-        // Search-worthiness, asked once per shallow non-PV node: a worthy position
-        // below alpha has nothing pruned; a dead one is searched shallower.
-        let mut worthy = false;
-        let mut dead_late = false;
-        if excluded.is_none() {
-            self.worth_path[ply] = ply > 0 && self.worth_path[ply - 1];
-        }
-        let asked =
-            ply > 0 && !pv_node && !in_check && excluded.is_none() && WORTH_DEPTHS.contains(&depth);
-        if asked && self.sampling && self.samples.len() < MAX_SAMPLES {
-            self.samples.push(Sample {
-                board: *board,
-                depth,
-                alpha,
-                margin: eval.score - alpha,
-                uncertainty: eval.uncertainty,
-            });
-        }
-        if asked && self.probing > 0 && !self.in_probe {
-            self.probe_rng ^= self.probe_rng << 13;
-            self.probe_rng ^= self.probe_rng >> 7;
-            self.probe_rng ^= self.probe_rng << 17;
-            let slot = depth as usize;
-            if self.probe_rng.is_multiple_of(self.probing)
-                && self.probe_count[slot] < self.probe_cap
-            {
-                self.probe_count[slot] += 1;
-                self.in_probe = true;
-                let (saved_reduction, saved_place) = (self.reductions[ply], self.places[ply]);
-                self.reductions[ply] = 0; // the depth already has hindsight in it
-                let above = |me: &mut Self, d: i32| {
-                    let s = me.node(board, alpha, alpha + 1, d, ply, cut_node);
-                    me.places[ply] = saved_place;
-                    s > alpha
-                };
-                let reduced = above(self, depth - 1 - (depth >= 6) as i32);
-                let normal = above(self, depth);
-                let deeper = above(self, depth + 3);
-                self.reductions[ply] = saved_reduction;
-                self.in_probe = false;
-                if !self.aborted {
-                    let sample = Sample {
-                        board: *board,
-                        depth,
-                        alpha,
-                        margin: eval.score - alpha,
-                        uncertainty: eval.uncertainty,
-                    };
-                    self.probes.push(Probe { sample, reduced, normal, deeper });
-                }
-                self.pv[ply].clear();
-                self.evals[ply] = eval.score;
-                self.node_depth[ply] = depth;
-                if self.aborted {
-                    return 0;
-                }
-            }
-        }
-        if asked && self.worth.is_some() && self.worth_mode < 5 {
-            let context = crate::worth::context(depth, eval.score - alpha, eval.uncertainty);
-            let mut verdict = self.verdict(board, ply, &context);
-            if self.worth_mode == 3 {
-                // A control: dead at random, whatever the model says.
-                self.probe_rng ^= self.probe_rng << 13;
-                self.probe_rng ^= self.probe_rng >> 7;
-                self.probe_rng ^= self.probe_rng << 17;
-                verdict = if self.probe_rng % 1000 < self.worth_random {
-                    crate::worth::Verdict::Dead
-                } else {
-                    crate::worth::Verdict::Unsure
-                };
-            }
-            let counts = &mut self.worth_counts[(depth - WORTH_MIN_DEPTH) as usize];
-            match verdict {
-                crate::worth::Verdict::Worthy => {
-                    counts.worthy += 1;
-                    worthy = depth <= 8 && eval.score <= alpha;
-                }
-                crate::worth::Verdict::Dead => {
-                    counts.dead += 1;
-                    match self.worth_mode {
-                        2 => dead_late = true,
-                        // Search it shallower first and trust that only when it
-                        // fails high (the parent's move is refuted, as expected);
-                        // a result that would change the parent's choice is
-                        // searched again at full depth, as late-move reductions do.
-                        4 if !self.worth_verify[ply] => {
-                            self.worth_verify[ply] = true;
-                            let (saved_reduction, saved_place) =
-                                (self.reductions[ply], self.places[ply]);
-                            self.reductions[ply] = 0;
-                            let short = depth - 1 - (depth >= 6) as i32;
-                            let s = self.node(board, alpha, beta, short, ply, cut_node);
-                            self.reductions[ply] = saved_reduction;
-                            self.places[ply] = saved_place;
-                            self.worth_verify[ply] = false;
-                            if self.aborted {
-                                return 0;
-                            }
-                            if s > alpha {
-                                return s;
-                            }
-                            self.pv[ply].clear();
-                            self.evals[ply] = eval.score;
-                            self.node_depth[ply] = depth;
-                        }
-                        4 => {}
-                        1 if self.worth_path[ply] => {}
-                        _ => {
-                            depth -= 1 + (depth >= 6) as i32;
-                            self.worth_path[ply] = true;
-                        }
-                    }
-                }
-                crate::worth::Verdict::Unsure => counts.unsure += 1,
-            }
         }
 
         // A search result is a better guess than the static score.
@@ -1344,8 +960,6 @@ impl Searcher {
             if ply > 0
                 && best > -MATE_BOUND
                 && !in_check
-                && !worthy
-                && self.worth_mode != 6
                 && !board.gives_check(m, checks.get_or_insert_with(|| board.check_info()))
             {
                 // Until some move holds the position, the answer to a threat may still be ahead.
@@ -1384,36 +998,6 @@ impl Searcher {
             let mut next = *board;
             next.make_move(m);
             let gives_check = next.in_check();
-
-            // The move pruner (modes 5 and 6): the model looks at the position
-            // after the move and says whether it is worth exploring. It is asked
-            // only about moves the usual rules keep. Dead: with few plies left
-            // the move is not searched at all; higher up it is reduced 2 plies
-            // more (searched again in full if it beats alpha). Worthy: it is
-            // not reduced.
-            let (mut explore, mut dead_reduce) = (false, 0);
-            if self.worth_mode >= 5
-                && ply > 0
-                && index > 0
-                && !in_check
-                && best > -MATE_BOUND
-                && excluded.is_none()
-                && self.worth.is_some()
-            {
-                self.line[ply + 1] = next;
-                self.worth_ready[ply + 1] = false;
-                match self.verdict(&next, ply + 1, &[0.0; crate::worth::CONTEXT]) {
-                    crate::worth::Verdict::Dead if !gives_check => {
-                        if depth <= self.worth_prune_depth {
-                            self.moves_pruned += 1;
-                            continue;
-                        }
-                        dead_reduce = 2;
-                    }
-                    crate::worth::Verdict::Worthy => explore = true,
-                    _ => {}
-                }
-            }
 
             let mut extension = 0;
             if let Some(e) = entry.filter(|_| {
@@ -1478,11 +1062,7 @@ impl Searcher {
                         margin: eval.score - alpha,
                         uncertainty: eval.uncertainty,
                     };
-                    r = (self.pruning.reduction(&ctx) + dead_late as i32 + dead_reduce)
-                        .clamp(0, (new_depth - 1).max(0));
-                    if explore {
-                        r = 0;
-                    }
+                    r = self.pruning.reduction(&ctx).clamp(0, (new_depth - 1).max(0));
                 }
                 self.reductions[ply + 1] = r.max(0);
                 s = -self.negamax(&next, -alpha - 1, -alpha, new_depth - r, ply + 1, true);

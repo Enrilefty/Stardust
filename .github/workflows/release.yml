@@ -1,10 +1,8 @@
 # Builds the engine for every platform. A run started by hand only keeps the
 # files as artifacts; pushing a tag like v1.0.0 also publishes a release.
 #
-# The crate builds two engines: stardust (hand-written pruning) and starwanderer
-# (the same engine with the learned move pruner built in, experimental).
 # Each target is published three ways:
-#   stardust-<tag>-<target>.tar.gz / .zip   both engines, README, LICENSE
+#   stardust-<tag>-<target>.tar.gz / .zip   the engine, README, LICENSE
 #                                           (what install.sh and Homebrew-style installers fetch)
 #   stardust-<tag>-<target>[.exe]           the bare stardust binary (what rating lists download)
 #   stardust-<tag>-<os>.zip                 every bare Windows or Linux stardust build in one folder
@@ -17,10 +15,8 @@ on:
 permissions:
   contents: write
 env:
-  # The engines' names; Cargo builds target/release/$BIN and $BIN2.
-  # $BIN also names every release file.
+  # The engine's name; Cargo builds target/release/$BIN, and every release file is named after it.
   BIN: stardust
-  BIN2: starwanderer
 jobs:
   build:
     strategy:
@@ -47,9 +43,8 @@ jobs:
         run: |
           if [ -n "${{ matrix.target }}" ]; then
             cargo build --release --locked --target ${{ matrix.target }}
-            for b in $BIN $BIN2; do
-              cp "target/${{ matrix.target }}/release/$b${{ matrix.exe }}" "target/release/$b${{ matrix.exe }}"
-            done
+            mkdir -p target/release
+            cp "target/${{ matrix.target }}/release/$BIN${{ matrix.exe }}" "target/release/$BIN${{ matrix.exe }}"
           else
             cargo build --release --locked
             target/release/$BIN${{ matrix.exe }} bench | tail -1
@@ -71,10 +66,8 @@ jobs:
             fi
             run="arch -x86_64"
           fi
-          for b in $BIN $BIN2; do
-            printf 'uci\nisready\ngo depth 8\nquit\n' | $run "target/release/$b${{ matrix.exe }}" | tee play.log | grep bestmove
-            grep '^id name' play.log
-          done
+          printf 'uci\nisready\ngo depth 8\nquit\n' | $run "target/release/$BIN${{ matrix.exe }}" | tee play.log | grep bestmove
+          grep '^id name' play.log
       - name: Package
         shell: bash
         run: |
@@ -82,7 +75,7 @@ jobs:
           d="$BIN-$v-${{ matrix.name }}"
           mkdir -p out "$d"
           cp "target/release/$BIN${{ matrix.exe }}" "out/$d${{ matrix.exe }}"
-          cp "target/release/$BIN${{ matrix.exe }}" "target/release/$BIN2${{ matrix.exe }}" "$d/"
+          cp "target/release/$BIN${{ matrix.exe }}" "$d/"
           sed "s/VERSION/$v/g" packaging/release/README.txt > "$d/README.txt"
           cp LICENSE "$d/LICENSE.txt"
           if [ -n "${{ matrix.exe }}" ]; then

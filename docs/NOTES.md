@@ -54,7 +54,7 @@ These are not CCRL ratings. The ranges cover chance only, not the choice of open
 
 **The search.** Alpha-beta in Rust with hand-written rules for what to skip and what to look at less deeply. The doubt output widens or narrows those rules. A version tuned to v5 was tried on branch `search-5`; it was not shown to be better, and the present search stays.
 
-**Older designs**, kept for the record: one layer of 1,024 neurons (2.0.0 and version 3), Nova ([ARCHITECTURE.md](archive/ARCHITECTURE.md)), Doubletake, Mentor, the wide three-bit networks and the compact ones (version 4), and StarWanderer, a network that chose which moves to search. None of those tried beside the plain network beat it on a clock.
+**Older designs**, kept for the record: one layer of 1,024 neurons (2.0.0 and version 3), Nova ([ARCHITECTURE.md](archive/ARCHITECTURE.md)), Doubletake, Mentor, the wide three-bit networks and the compact ones (version 4), and StarWanderer, a network that chose which moves to search (removed from the code on 29 December, [MOVE-PRUNER.md](archive/MOVE-PRUNER.md)). None of those tried beside the plain network beat it on a clock.
 
 ## Trainings
 

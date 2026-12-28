@@ -4,5 +4,4 @@ fathom/** linguist-vendored
 docs/** linguist-documentation
 assets/** linguist-documentation
 *.nnue binary
-*.worth binary
 *.wasm binary

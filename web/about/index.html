@@ -65,12 +65,12 @@
     <p>The engine runs on your own device as WebAssembly, so moves come back fast and nothing has to be installed.</p>
 
     <h2>How Stardust works</h2>
-    <p>Stardust is two neural networks working together inside an alpha-beta search.</p>
+    <p>Stardust looks ahead with an alpha-beta search and judges positions with its own neural network.</p>
     <h3>The evaluator</h3>
     <p>An NNUE network with 1024 neurons per side scores each position, and also estimates how far its own score might be off.</p>
-    <h3>The search-worthiness network</h3>
-    <p>Most engines decide what to prune with hand-written rules. Stardust instead learns which positions still deserve a deeper look, such as one with a hidden sacrifice, so the search doesn't throw them away too early.</p>
-    <p>Every training position is scored by Stardust itself, from its own games and from human games on Lichess. No other engine's evaluations are used.</p>
+    <h3>The search</h3>
+    <p>Hand-written rules decide which moves to skip or look at less deeply. Where the network is unsure of its score, the search looks more carefully.</p>
+    <p>The network is trained on public games and evaluations from the Leela Chess Zero project. Stockfish's evaluations are never used.</p>
 
     <h2>How strong is Stardust?</h2>
     <table>
