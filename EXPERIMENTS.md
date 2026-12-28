@@ -100,6 +100,16 @@ Four networks, 160 million game positions each, with and without the extra 10%. 
 - **With equal training and equal positions a move, the plain network won, and it is also faster.** So search positions seem to help the plain network at least as much, though it was not played against its own version without them.
 - This is a short training. Hidden layers may need longer; the long runs of section 6 test that. Until they win, the plain network with search positions is a serious candidate.
 
+### A fault in saving: +40.7 ± 19.5 Elo without more training
+
+Found on 28 December, before the halfway matches. The first layer is trained as the sum of two tables. Each may hold weights up to 1.98, so a sum can reach 3.96, but the trainer cut the sum at 1.98 when it wrote the network file. In the compact networks that damaged 0.7 to 0.9% of the first layer's weights after two and a half hours, and more with every hour. On positions from inside the search, compact's error was 0.0115 in the trainer and 0.0165 in the engine.
+
+- **In games:** the same network saved whole against saved cut, +238 =194 −168 at 15,000 positions a move: **+40.7 ± 19.5**.
+- **The training was not harmed:** checkpoints were never cut, so every network with a checkpoint can be written again (`scripts/resave.py`).
+- **Earlier results it touches:** the compact networks in section 3 were tested cut, so their losses to the plain network are probably too large. They were not played again. The plain networks were cut too.
+- **v3's network, 0.15% of its first layer cut, gained as well:** saved whole from its old checkpoint it won **+22.4 ± 10.1** against the file in use (+717 =695 −588, 2,000 games from 1,000 openings, 30,000 positions a move). Its error fell 7.6% on 50,000 held-out Leela positions, 1.5% on positions from inside searches. File: `nets/v3-whole.nnue` on branch `v3-whole`. Not yet played on a clock.
+- **Why it was missed:** the check of saved against trained weights ran only on very short trial trainings, whose weights had not grown that large yet. It now has to run on the trained network too.
+
 ## 4. Speed against Stockfish 19 on Intel
 
 Both engines built for the same i5-14600KF, one thread, 48 positions from inside searches, 200,000 positions each, while a training used the card and part of the processor. Two runs of the same v3 network differed by 6%.
@@ -147,7 +157,21 @@ Side by side on one RTX 4090 for equal time, about 25 hours in all and at most $
 2. 1,024 → 32 → 32, with products across the sides
 3. 704 → 16 → 32 (704 rather than 700, because processors work in blocks of 32 or 64 neurons)
 
-**What decides:** games against v3's network, first at equal positions, then at 60 s + 0.6 s. A lower error is not success.
+**Tests on the way,** with version 4's new search, at 6, 12 and 18 hours and at the end: equal positions against the same engine with its present network, then 40 moves a minute as at CCRL, against that engine and against Stockfish 19 at full strength (`scripts/stages.py`). At 12 hours also long matches on Kaggle against the complete v3.
+
+**What decides:** the games of the finished networks. A lower error is not success.
+
+### After 3.4 hours of training
+
+Version 4 is the newest search with each network, played on 28 December beside the training, one thread, 256 MB, five-piece tables, level openings, both engines of a game on the same core. No game was lost on time. Won, drawn, lost for version 4:
+
+| Network | Stockfish 19, 40 moves in 15 min | Stockfish 19, 40 in 2 min | Stockfish 19, 2 min + 1 s | Newest search with its own network, 40 in 2 min | the same, 2 min + 1 s |
+|---|---|---|---|---|---|
+| 1,024 → 16 → 32 | 0 1 1 | 1 1 5 | 1 2 5 | 0 3 2 | 1 5 0 |
+| 1,024 → 32 → 32 | 0 0 1 | 0 2 4 | 0 4 4 | 0 4 2 | 2 2 2 |
+| 704 → 16 → 32 | 0 1 0 | 0 2 4 | 0 3 4 | 1 3 2 | 0 3 3 |
+
+Together against Stockfish 19 at full strength: **+2 =16 −28** (22%). Together against the present network with the same search: +4 =20 −11. Far too few games to rank the three. At equal positions (30,000 a move, about 300 to 350 games each, half an hour earlier) they stood at −85 ± 26, −98 ± 25 and −92 ± 30 against the present network. Games: [records/v4/hour-3-formats.pgn](records/v4/hour-3-formats.pgn).
 
 ## 7. Everything before version 4
 

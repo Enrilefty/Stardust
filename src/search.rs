@@ -1233,6 +1233,16 @@ impl Searcher {
             }
         }
 
+        // Expected to fail high, and what is stored comes from a much shallower search: one ply
+        // less now. The result is stored, so a later visit starts from something better.
+        if !careful
+            && cut_node
+            && depth >= 8
+            && excluded.is_none()
+            && entry.is_some_and(|e| !e.mv.is_none() && e.depth as i32 + 4 <= depth)
+        {
+            depth -= 1;
+        }
         // The shallow rules' margins, cut to 0.6 of what they were.
         let bold = |margin: i32| if careful { margin } else { (margin as f32 * 0.6) as i32 };
         if !pv_node && !in_check && !is_mate(beta) && excluded.is_none() {
@@ -1272,6 +1282,10 @@ impl Searcher {
                 }
                 if s >= beta {
                     return if is_mate(s) { beta } else { s };
+                }
+                // Passing almost held beta, so a real move probably does: one ply less.
+                if !careful && s >= beta - (SCALE * 80.0) as i32 {
+                    depth -= 1;
                 }
             }
         }

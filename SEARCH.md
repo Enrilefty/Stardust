@@ -129,6 +129,16 @@ Share of cuts that were wrong, by plies left:
 | 16 | 155 | 322 (×2.08) | 135 (×0.87) |
 | 18 | 346 | 629 (×1.82) | 254 (×0.73) |
 
+28 December, with the whole v3 network and two more rules (one ply less after a null move that almost holds, and where the stored search is much shallower). Same positions and settings, margins ±13 to 19%:
+
+| Depth | Stockfish 19 | Before the two rules | With them |
+|---|---:|---:|---:|
+| 10 | 8 | 15 (×1.85) | 12 (×1.54) |
+| 12 | 22 | 36 (×1.64) | 29 (×1.31) |
+| 14 | 59 | 73 (×1.24) | 56 (×0.95) |
+| 16 | 155 | 136 (×0.88) | 99 (×0.64) |
+| 18 | 346 | 235 (×0.68) | 175 (×0.51) |
+
 Where the positions went before, at depth 12: quiet moves with 1 to 4 plies left 47%, moves out of check 13%, captures in quiescence 12%. The tuned settings let 2.6 times as many quiet moves through as the hand-written count.
 
 Work to depth 14 of single rules on top of the early return and early repetition (100 positions): no check extension ×0.74 ± 11%; count of quiet moves ×0.4: 1.00; futility margin ×0.6: 1.04; reverse futility margin ×0.6: 0.96; razoring ×0.5: 0.98; exchange margin ×0.5: 1.05; history limit ×0.4: 1.01; capture margin ×0.33: 1.02; escapes from check limited: 1.00 to 1.04 (each ± 6 to 8%).
@@ -146,3 +156,83 @@ Moves at equal positions (100,000 a move, 1,500 positions, against the old tree;
 The capture and check rules saved nothing measurable (×0.84 against ×0.83 at depth 18) and are left out. **This test finds no gain in the moves from the extra depth**, only no clear loss.
 
 Also measured, not used: reply look-ahead as an ordering term (×0.98 ± 4%), a bonus for safe checks (×1.00 ± 5%), history split by attacked squares (×0.94 ± 6%), a bonus for leaving attacked squares (×1.03 ± 6%), and credit from the change in score, which gave a smaller tree and lost its first games (40 games at about −50, 20 at −89 ± 58, 100,000 positions a move; stopped).
+
+## Thirteen ideas from the second reading (28 December)
+
+Our own versions of the ideas in section 8 of [COMPETITIVE-ANALYSIS.md](COMPETITIVE-ANALYSIS.md), on branch `search-lab-2` (option `Try`). Work to depth 15 against main, 200 positions; below 1 is less.
+
+| Idea | Work |
+|---|---:|
+| One ply less after a null move within 30 / 80 centipawns of beta | ×0.91 ± 5% / **×0.85 ± 5%** |
+| One ply less where the stored search is 4 plies shallower | ×0.98 ± 5% |
+| Stored results must fit the kind of node | ×1.08 ± 5% |
+| First move reduced at expected cut nodes without a remembered move | ×0.99 ± 5% |
+| ProbCut shallower the more the capture wins | ×1.02 ± 5% |
+| No null move when a stored result says it fails | ×1.00 |
+| Razoring at any depth, two settings | ×1.01, ×0.97 ± 5% |
+| A rising score counts only if nothing hangs | ×1.06 ± 5% |
+| A stored score one ply short counts if far beyond the bound, two settings | ×1.03, ×1.00 |
+| Captures in quiescence must win back what is missing | ×1.02 |
+| A refutation by several moves teaches the corrections | ×1.02 |
+
+At depth 17 (120 positions) the null-move rule at 80 centipawns needs ×0.75 ± 7%, and ×0.74 ± 7% together with the stored-search rule.
+
+Moves at 100,000 positions a move, 8,000 positions, judged at 1,000,000 (network before the fix of 28 December):
+
+| Version | Depth reached | Moves |
+|---|---:|---:|
+| Main before | 14.86 | |
+| Null move within 40 | 15.33 | +0.29 ± 0.91 |
+| Within 80 | 15.50 | −0.16 ± 0.91 |
+| Within 150 | 15.62 | −0.35 ± 0.87 |
+| Within 80, stored results must fit | 15.51 | +0.06 ± 0.91 |
+| **Within 80, stored search 4 plies shallower: now in main** | **15.78** | **+0.17 ± 0.92** |
+
+None picks measurably better or worse moves. The last one was chosen because it gets deepest.
+
+## Deeper than Stockfish, but not better moves (28 December)
+
+Time to depth 18 on an M2 (80 positions, one thread, 64 MB hash, engines taking turns, best of three): Stockfish 19 55.0 s (587k positions a second), main before the two rules 10.0 s, with them 6.8 s (2,456k a second). Not yet repeated on a PC processor.
+
+The moves say something else. 1,000 positions; the change in expected score per 1,000 moves against our main search at 100,000 positions a move (about 0.04 s), judged by each engine's own deeper search, because each judge leans towards its own engine:
+
+| Who picks the move | Depth it reports | Our judge (3,000,000) | Stockfish as judge (1,000,000) |
+|---|---:|---:|---:|
+| Our main search before the two rules, 100,000 | 14.9 | −1.3 ± 2.9 | −1.9 ± 2.9 |
+| Stockfish 19, 100,000 | 15.7 | **+5.7 ± 3.8** | **+12.5 ± 3.4** |
+| Stockfish 19, 25,000 (about equal time) | 12.9 | +2.2 ± 3.8 | **+6.6 ± 3.7** |
+
+At equal positions Stockfish picks better moves by both judges. At equal time it is ahead by its own judge and not clearly by ours. **So the reported depth is not a measure of who searches better**, and being ahead in it is not being ahead of Stockfish. This does not yet say how much is the search and how much the network. Stockfish is used here to compare only, never to tune.
+
+### Search or network? Mostly the network
+
+A private copy of Stockfish 19 was given **our** network in place of its own, so that both searches see the same evaluation (our scores ×4.9 to match its units; its complexity and material scaling left out). Measuring only: nothing from it is in this repository. Same 1,000 positions, against our main search at the same number of positions:
+
+| Positions a move | Judge | Stockfish's search, our network | Stockfish's search, its own network |
+|---|---|---:|---:|
+| 6,000 | ours | +7.6 ± 5.3 | +14.9 ± 6.0 |
+| 6,000 | Stockfish | +9.4 ± 6.1 | +19.1 ± 6.4 |
+| 25,000 | ours | +2.4 ± 4.0 | +10.4 ± 4.6 |
+| 25,000 | Stockfish | +2.5 ± 4.2 | +14.4 ± 4.6 |
+| 100,000 | ours | +1.5 ± 3.7 | +6.3 ± 3.8 |
+| 100,000 | Stockfish | +3.3 ± 3.6 | +11.4 ± 3.5 |
+
+The last column is the same private build with its own network; the ordinary Stockfish scores about the same. **With the same network, Stockfish's search is clearly better than ours only at 6,000 positions a move**; from 25,000 no difference is seen, though one of up to about 6 is not excluded. Most of the distance comes from the network. Its search is tuned to its own network, so ours may be flattered here.
+
+The evaluations alone, without search, on the 946 positions not in check: Stockfish's predicts even our own 400,000-position search better than ours does (error 0.115 against 0.149 in expected score). In positions whose best move is quiet the distance is small (0.095 against 0.107); it is widest where something can be taken.
+
+### Skipped answers to threats (branch `search-lab-3`, under test)
+
+With few plies left, quiet moves were skipped by count before anything had been found that holds the position, so an attacked queen was "lost" because no retreat was tried. In 211 of 1,000 positions the score at depth 2 was more than 150 centipawns off (Stockfish: 124), and the moves at depth 4 were no better than at depth 1. The remedy: skip only once a move scores within 50 centipawns of the evaluation, order retreats of attacked pieces first, and never report less than the evaluation because of skipped moves. Score error against our 400,000-position search, ×1000: 184 → 93 at 1,000 positions, 99 → 73 at 6,000, 66 → 57 at 25,000; depth 18 for ×0.89 ± 9% of the positions. The moves gain less: +4.5 ± 5.3 at 6,000, +2.1 ± 4.0 at 25,000, +0.1 ± 3.1 at 100,000 (our judge). A check on 8,000 positions decides.
+
+## Speeding up the network update (28 December, no gain)
+
+Bringing the network's first layer up to date takes about 36% of all time, more than any other part. It is already done only when a score is needed, 0.60 times a position in the benchmark (140,000 updates for 233,825 positions). Measured on an M2:
+
+| Question | Answer |
+|---|---|
+| What does one update cost? | About 220 cycles a side alone, about 420 inside a search. The difference is probably moving about 6 KB of weights a side through the cache |
+| Does loading the second side's weights early help? | No: 1,828 to 1,852 cycles a position against 1,800 to 1,822, with the same moves |
+| Could weights be stored in one byte, with a list of the few that do not fit? | No: 17% do not fit, about 175 of the 1,024 in a row |
+
+What is left is needing fewer updates (fewer positions, or fewer scores a position) or a network trained for one-byte weights. Speed here now depends on the network's design, not on the loop.

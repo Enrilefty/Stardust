@@ -191,6 +191,10 @@ Read on 28 December: [Bayeselo](https://www.remi-coulom.fr/Bayesian-Elo/) by Ré
 
 **What "optimising for CCRL" therefore means:** strength at about 15 minutes for 40 moves on one core with 256 MB, on an AVX2 processor shared with other games, against engines within 400 Elo, from ordinary openings. There is no trick in the rating formula to exploit.
 
+**Where the marks are** (CCRL 40/15, one processor, list of 24 December 2026): the best one-processor entry has 3629 and Stockfish 19 has 3628. A rating of 3400 is about place 150 on the complete list, 3500 about place 94 and 3550 about place 70. That list counts several versions of the same engine.
+
+**When to submit the next version** (proposal, 28 December). Wait for a clearly stronger one, and submit it when all of these hold: about 3500 or more in our own rating test (`python3 kaggle/launch.py gauntlet REF`, games against six engines that CCRL has rated), a clear win over 2.0.0 under CCRL's conditions, and no crash, illegal move or loss on time in at least 500 games, some at the real 40 moves in 15 minutes.
+
 **What was wrong in our own tests, and is fixed since 28 December:** no match had ever used a repeating clock; the engine wasted 6 to 7% of one and rushed its time into the last moves; the book was lopsided; the hash was 64 or 128 MB; most matches had no endgame tables; and games ran on every core at once.
 
 ### Where the edge could be
