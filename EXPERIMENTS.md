@@ -77,6 +77,10 @@ What the games show: v5 made 27.5 of 50 points as White and 16 of 50 as Black, a
 
 **The 5 billion copy at CCRL 40/15's clock** (40 moves in 15 minutes, not adjusted to this processor), stopped early to make room: in the 12 games whose openings were played with both colours +4 =4 -4 (Stockfish 19 +0 =2 -2, Berserk 13 +1 -1, Berserk 9 +1 =1, Stockfish 11 +1 =1, Koivisto 6 +1 -1). That fits 3541, with a range of 3444 to 3634: too few games to say much.
 
+**The copy at 15.5 billion, caught in mid-training**, same engines, clock and search: +17 =63 -16 in 96 games, 48.5 points; the finished 10 billion network made 51 in the same games. CCRL Blitz estimate 3619 (3587 to 3653) against 3624 (3598 to 3648, 120 games by then). No gain seen, although its error on unseen positions was lower (0.00469 against 0.00473). Its learning rate was still 0.0002, five times that at the end of the 10 billion training.
+
+**The 10 billion network at CCRL 40/15's clock** was stopped after seven games: +2 =4 -1, six of them as White. Too few for a rating.
+
 **A faster training step.** Adding up the first layer's rows as a sparse matrix product, one table instead of two, and updating the averaged weights every eighth step: 43.1 ms instead of 61.5 ms for 32,768 positions, 760,000 a second instead of 533,000 on an RTX 4090 with nothing else running. The gradients agree to 5e-7 before rounding. 16-bit arithmetic gave no gain. It is used from 10 billion positions on.
 
 **What costs v5 its speed.** All its new inputs together make the same search take 2.6 times as long on this PC. Keeping their rows in the fastest memory changed nothing (2.60 to 2.58), so it is computing, not waiting. Asking the processor early for every line of a row cost more than it saved: asking for the first line only takes 8% less time. A quicker way to find the changed rows gave another 4 to 8%.
