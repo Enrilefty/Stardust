@@ -1,7 +1,7 @@
 //! Iterative-deepening principal variation search.
 use crate::board::Board;
 use crate::clock::Instant;
-use crate::eval::{Eval, Evaluator, MAX_EVAL};
+use crate::eval::{Eval, Evaluator, MAX_EVAL, UNKNOWN};
 use crate::nnue::{Accumulator, RefreshCache, TideCache};
 use crate::pruning::{Context, Pruning, SCALE};
 use crate::tt::{Bound, Table};
@@ -25,9 +25,6 @@ const CORRECTION_SIZE: usize = 1 << 14;
 const CORRECTION_MAX: i32 = 64 * 32;
 /// Correction tables: pawns, each side's other pieces, and the last two moves.
 const CORRECTIONS: usize = 4;
-
-/// Marks a cached evaluation made without its uncertainty.
-const UNKNOWN: i32 = -1;
 
 /// Time kept in reserve per move, so lag does not cause a forfeit on time.
 pub const DEFAULT_MOVE_OVERHEAD_MS: u64 = 30;
@@ -764,12 +761,12 @@ impl Searcher {
             (key, e) if key == board.hash => e.score,
             _ => {
                 self.sync_accumulators(ply);
-                let score = self.evaluator.score(board, &self.acc[ply], &mut self.tide);
+                let e = self.evaluator.score(board, &self.acc[ply], &mut self.tide);
                 if let Some(sample) = &mut self.visited {
                     sample.add(board);
                 }
-                self.eval_cache[slot] = (board.hash, Eval { score, uncertainty: UNKNOWN });
-                score
+                self.eval_cache[slot] = (board.hash, e);
+                e.score
             }
         };
         self.adjust(board, ply, score)
