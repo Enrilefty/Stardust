@@ -151,7 +151,8 @@ impl Pair {
     }
 }
 
-/// A list of pairs that never moves to the heap.
+/// A list of pairs of fixed room.
+#[derive(Clone)]
 pub struct Pairs {
     items: [Pair; 256],
     len: usize,
@@ -168,6 +169,9 @@ impl Pairs {
     fn push(&mut self, p: Pair) {
         self.items[self.len] = p;
         self.len += 1;
+    }
+    pub fn clear(&mut self) {
+        self.len = 0;
     }
     pub fn all(&self) -> &[Pair] {
         &self.items[..self.len]
