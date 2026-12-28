@@ -13,7 +13,7 @@ wait = torch.cuda.synchronize if dev == "cuda" else lambda: None
 def step_speed(name, layout, pairs, batch, l2=16):
     torch.manual_seed(1)
     T.NOVA_L2 = l2
-    net = T.Nova(1024, layout, pairs=pairs, clash=2 if l2 == 32 else 0).to(dev)
+    net = T.Nova(1024, layout, verdicts=pairs).to(dev)
     opt, kings = torch.optim.Adam(net.parameters(), lr=0.001, fused=dev == "cuda"), torch.tensor(layout, device=dev)
     steps, stepping = 0, 0.0
     while True:
@@ -43,5 +43,5 @@ def step_speed(name, layout, pairs, batch, l2=16):
 step_speed("flat, 16", T.FLAT, False, batch)
 T.big()
 for b in (16384, 32768, 65536):
-    step_speed("v5 without attack pairs, 32", list(range(32)), False, b, 32)
-    step_speed("v5 with attack pairs, 32", list(range(32)), True, b, 32)
+    step_speed("v5 without verdicts", list(range(32)), False, b, 32)
+    step_speed("v5, all 150,210 inputs", list(range(32)), True, b, 32)
