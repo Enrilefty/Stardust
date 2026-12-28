@@ -1655,6 +1655,10 @@ mod quads {
     pub fn sums(prods: &[u8], w: &[i8]) -> [i32; L2] {
         use std::arch::x86_64::*;
         assert!(w.len() == prods.len() * L2 && prods.len() <= super::PANEL_MAX);
+        if std::arch::is_x86_feature_detected!("avxvnni") {
+            // SAFETY: the instruction was just found; the lengths were checked above.
+            return unsafe { dot_sums(prods, w) };
+        }
         let mut y = [0i32; L2];
         // SAFETY: the build has AVX2; each group's 64 weights lie inside `w`.
         unsafe {
@@ -1672,6 +1676,39 @@ mod quads {
             }
             for (k, a) in acc.into_iter().enumerate() {
                 _mm256_storeu_si256(y.as_mut_ptr().add(8 * k).cast(), a);
+            }
+        }
+        y
+    }
+
+    /// `sums` with the processor's dot product (Intel since 2021, AMD since Zen 5): one instruction for three.
+    ///
+    /// # Safety
+    /// The processor has AVX-VNNI, `w` holds 16 weights for every product, and there are whole groups of four.
+    #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+    #[inline]
+    unsafe fn dot_sums(prods: &[u8], w: &[i8]) -> [i32; L2] {
+        use std::arch::x86_64::*;
+        let mut y = [0i32; L2];
+        // SAFETY: as above; group i's 64 weights start at 64 * i, inside `w`.
+        unsafe {
+            // Four sets of sums, so that no group waits for the one before.
+            let mut acc = [[_mm256_setzero_si256(); 2]; 4];
+            for (i, four) in prods.as_chunks::<4>().0.iter().enumerate() {
+                let x = _mm256_set1_epi32(i32::from_le_bytes(*four));
+                let w = w.as_ptr().add(i * 4 * L2);
+                for (k, a) in acc[i % 4].iter_mut().enumerate() {
+                    std::arch::asm!("{{vex}} vpdpbusd {0}, {1}, ymmword ptr [{2}]",
+                        inout(ymm_reg) *a, in(ymm_reg) x, in(reg) w.add(32 * k),
+                        options(pure, readonly, nostack, preserves_flags));
+                }
+            }
+            for k in 0..2 {
+                let (a, b) = (
+                    _mm256_add_epi32(acc[0][k], acc[1][k]),
+                    _mm256_add_epi32(acc[2][k], acc[3][k]),
+                );
+                _mm256_storeu_si256(y.as_mut_ptr().add(8 * k).cast(), _mm256_add_epi32(a, b));
             }
         }
         y
