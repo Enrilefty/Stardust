@@ -32,7 +32,7 @@ Also known as **Starbreaker**, its name for the CCRL rating lists.
 
 Stardust looks ahead with an alpha–beta search and judges positions with its own neural network. The network gives two answers: **who is better, and how sure it is.** Where it is unsure, the search looks more carefully.
 
-Its newest version, **v5**, is in training now. We estimate it at **about 3640 Elo in blitz**. That is our own estimate, from 110 games against ten rated engines at 2 min + 1 s. It is not an official CCRL rating.
+Its newest version, **v5**, is in training now. We estimate it at **about 3640 Elo in blitz**. That is our own estimate, from 240 games against ten rated engines at 2 min + 1 s. It is not an official CCRL rating.
 
 ![Estimated rating of version 5 as it trains](assets/paper/v5-strength.svg)
 

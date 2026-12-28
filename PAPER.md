@@ -4,7 +4,7 @@
 
 ## Abstract
 
-Stardust is a chess engine written from scratch in Rust, with an alpha–beta search and its own neural network evaluation. This paper describes its fifth version and the road to it, failures included. Version 5 reads the board through 150,210 inputs: the pieces, which piece attacks or protects which, how exchanges would end, pawn structure and material. It gives two answers, a score and **how wrong that score may be**, and the second one steers the search. After 20 billion training positions, its estimated rating at 2 min + 1 s is **3637** (95% range 3609 to 3666) on the scale of the CCRL Blitz list, from 110 games against ten rated engines. That is our own estimate, not a CCRL rating. All rented computing up to that point cost $19.20.
+Stardust is a chess engine written from scratch in Rust, with an alpha–beta search and its own neural network evaluation. This paper describes its fifth version and the road to it, failures included. Version 5 reads the board through 150,210 inputs: the pieces, which piece attacks or protects which, how exchanges would end, pawn structure and material. It gives two answers, a score and **how wrong that score may be**, and the second one steers the search. After 20 billion training positions, its estimated rating at 2 min + 1 s is **3637** (95% range 3616 to 3656) on the scale of the CCRL Blitz list, from 240 games against ten rated engines. That is our own estimate, not a CCRL rating. All rented computing up to that point cost $19.20.
 
 Four findings stand out. First, what a network trained on moved strength more than its shape: one round on Leela Chess Zero's public positions gave +106.9 ± 28.0 Elo, while most new shapes lost. Second, lower training error does not promise a stronger engine: two of our most accurate networks lost by 45 and 71 Elo. Third, learning a few search settings from game results worked (+43 and +91 Elo), but every network we trained to decide which moves to search lost to hand-written rules. Fourth, a smaller search tree is not a better one. With the same network on both sides, Stockfish's search still beats ours by 127 to 160 Elo, which makes the search a large part of what separates us from the top.
 
@@ -31,7 +31,7 @@ Stardust asks how far a small project can go with public data, free cloud comput
 | 2.0.0 | released 26 December 2026 | the same shape, trained on Leela's scores | +151.6 ± 36.2 against 1.0.0 |
 | 3 | not released | the same shape, trained longer; a new, leaner search | 3510 ± 19, 40 moves a minute |
 | 4 | ended | three compact networks with hidden layers | weaker than version 3 on a clock |
-| **5** | **current, in training** | **150,210 inputs, hidden layers, score and doubt** | **3637 (3609–3666), 2 min + 1 s** |
+| **5** | **current, in training** | **150,210 inputs, hidden layers, score and doubt** | **3637 (3616–3656), 2 min + 1 s** |
 
 *Table 1. Versions 1 and 2 were measured at 60 s + 0.6 s. The ratings of versions 3 and 5 are our own estimates from games against engines on the CCRL lists. They come from different clocks and opponents, so they should not be subtracted.*
 
@@ -127,7 +127,7 @@ For ratings, version 5 played ten engines from the CCRL Blitz list at that list'
 
 *Table 4. Wins, draws and losses in 104 games. It fits a rating of 3633 (3606–3659).*
 
-At 20 billion positions the network made +21 =70 −19 in 110 games, or **3637** (3609–3666). On the clock that is one point more than the 10 billion network made in the same games, which proves nothing either way. Played directly, 1,000 games at 30,000 positions a move, 20 billion beat 10 billion by **+23 ± 12 Elo**. So more training still helps, though the gain has not yet been shown on a clock.
+At 20 billion positions the network made +44 =162 −34 in 240 games, or **3637** (3616–3656). In the 110 games that both networks played, it made one point more than the 10 billion network, which proves nothing either way. Played directly, 1,000 games at 30,000 positions a move, 20 billion beat 10 billion by **+23 ± 12 Elo**. So more training still helps, though the gain has not yet been shown on a clock.
 
 ### 6.3 Where games are lost
 
