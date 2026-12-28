@@ -49,9 +49,11 @@ Same searches (40 of 40 alike), 50,000 positions each, Apple M2, zeros in the ne
 
 On 28 December the search for changed rows was rewritten: a move's changes are found once for both sides, pawn pairs only for pawns that changed, and attack numbers without branches. The same searches (40 of 40, 100,000 positions each, two runs) take **8% less time** than before it, measured on the M2 against the version in the last row. On a PC, finding and numbering the rows had cost more than adding them.
 
+On a PC (i5-14600KF, one fast core, the 1 billion network) that saves 4 to 8%. Asking the processor early for only the first line of a row, not all 16, saves a further 8% there (three runs: x0.919, 0.919, 0.923) and nothing on the M2 (x1.008, 0.992, 1.000), with the same searches.
+
 Also tried and left out: one update over several moves, passing over positions nobody asked for. It saves 0.3 to 1.1% if a position is worked out once a second line needs it, and costs 28 to 30% if it never is.
 
-The 32 neurons cost about x1.21 of this (measured on another trained network). In real searches an update touches 15.2 rows a side, not the 10.7 of an average legal move: captures are searched more often, and 10% of updates change the block of piece rows. With all new rows in cache it would still be x2.22, so what remains is arithmetic, not waiting for memory. A PC has not been measured yet.
+The 32 neurons cost about x1.21 of this (measured on another trained network). In real searches an update touches 15.2 rows a side, not the 10.7 of an average legal move: captures are searched more often, and 10% of updates change the block of piece rows. With all new rows in cache it would still be x2.22, so what remains is arithmetic, not waiting for memory.
 
 Not worth building: guessing the score after a capture from the position before it plus the piece taken, to spare the network. Over 100 positions of 50,000 each the guess misses by 114 points on average; with a margin of 100 it would replace 3.9% of all network calls and be wrong about beta in 5.2% of those.
 
