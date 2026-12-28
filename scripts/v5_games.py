@@ -1,0 +1,102 @@
+"""Games of v5 copies on the rented machine, one game to a core, both engines of a game on that core.
+
+    python3 scripts/v5_games.py play DIR NET MINUTES PLAN...    PLAN: foe:kind:pairs, played in turns
+    python3 scripts/v5_games.py report DIR
+
+foes: v3net (the same engine with v3's network), v4 (the same engine with the compact network), v3 (v3 whole, its
+own search), stockfish. Kinds: equal (30,000 positions a move), fast (10+0.1), slow (60+0.6), ccrl (40 moves a
+minute, repeating, 256 MB, five-piece tables). Every move's depth, positions and time are kept in the .log files."""
+import collections, glob, itertools, math, os, re, statistics as st, subprocess, sys, threading, time
+
+BASE = "/workspace/games"
+CORES = [int(c) for c in os.environ.get("CORES", "8 10 12 13 14 15 16 17 18 19").split()]
+ENGINE = "/workspace/cost/target/release/stardust"
+FOES = {"v3net": (ENGINE, "/workspace/cost/nets/stardust.nnue"), "v4": (ENGINE, "/workspace/games/compact.nnue"),
+        "v3": ("/workspace/v3src/target/release/stardust", None), "stockfish": ("/workspace/sf/src/stockfish", None)}
+KINDS = {"equal": (["--nodes", "30000"], "books/varied.txt"), "fast": (["--tc", "10+0.1"], "books/varied.txt"),
+         "slow": (["--tc", "60+0.6"], "books/varied.txt"), "ccrl": (["--tc", "40/60"], "books/natural.txt")}
+
+
+def named(name, program):
+    """The match program calls an engine by its file's name."""
+    path = f"{BASE}/bin/{name}"
+    os.makedirs(f"{BASE}/bin", exist_ok=True)
+    if not os.path.islink(path):
+        os.symlink(program, path)
+    return path
+
+
+def versus(core, net, foe, kind, pairs, seed, out):
+    limit, book = KINDS[kind]
+    shared = "Threads=1,Hash=" + ("256,SyzygyPath=/workspace/tb" if kind == "ccrl" else "64" if kind != "equal" else "16")
+    program, other = FOES[foe]
+    with open(out + ".part", "w") as f:
+        subprocess.run(["taskset", "-c", str(core), ENGINE, "versus", "--a", named("v5", ENGINE), "--a-options", f"EvalFile={net},{shared}",
+                        "--b", named(foe, program), "--b-options", (f"EvalFile={other}," if other else "") + shared, "--threads", "1",
+                        "--elo0", "0", "--elo1", "0.01", "--pairs", str(pairs), "--seed", str(seed), "--book", book, "--pgn", out + ".pgn", *limit],
+                       stdout=f, stderr=subprocess.STDOUT, env=dict(os.environ, STARDUST_SEARCH_LOG=out + ".log"), cwd="/workspace/cost")
+    os.replace(out + ".part", out + ".txt")
+
+
+def read(path):
+    text = open(path).read()
+    w, p = re.findall(r"^wins (\d+) draws (\d+) losses (\d+)", text, re.M), re.findall(r"^pairs scoring [^:]*: ([\d ]+)", text, re.M)
+    return ([int(x) for x in w[-1]], [s / 2 for s, n in enumerate(map(int, p[-1].split())) for _ in range(n)]) if w and p else None
+
+
+def report(folder):
+    lines = []
+    for kind, foe in itertools.product(KINDS, FOES):
+        files = sorted(glob.glob(f"{folder}/{kind}-{foe}-*.txt"))
+        found = [r for r in map(read, files) if r]
+        if not found:
+            continue
+        wdl, pairs = [sum(r[0][i] for r in found) for i in range(3)], [p for r in found for p in r[1]]
+        mean = sum(pairs) / len(pairs) / 2
+        spread = math.sqrt(sum((p / 2 - mean) ** 2 for p in pairs) / max(len(pairs) - 1, 1) / len(pairs))
+        elo = lambda p: -400 * math.log10(1 / min(max(p, 1e-3), 1 - 1e-3) - 1)
+        lost = sum(open(f[:-4] + ".pgn").read().count("time forfeit") for f in files if os.path.exists(f[:-4] + ".pgn"))
+        lines.append(f"{kind:6} against {foe:9} {sum(wdl):4} games +{wdl[0]} ={wdl[1]} -{wdl[2]}  {elo(mean):+.0f} +/- {(elo(mean + 1.96 * spread) - elo(mean - 1.96 * spread)) / 2:.0f}"
+                     + (f", {lost} lost on time" if lost else ""))
+        seen = collections.defaultdict(lambda: collections.defaultdict(list))
+        for f in files:
+            core = open(f[:-4] + ".core").read().strip()
+            for l in open(f[:-4] + ".log"):
+                who, info = l.rstrip("\n").split("\t", 1)
+                got = {k: int(m[1]) for k in ("depth", "seldepth", "nodes", "time") if (m := re.search(rf"\b{k} (\d+)", info))}
+                if len(got) == 4:
+                    seen[who, "fast core" if int(core) < 12 else "slow core"]["x"].append(got)
+        for (who, where), s in sorted(seen.items()):
+            s = s["x"]
+            ms = sum(g["time"] for g in s)
+            lines.append(f"         {who:9} {where}: {len(s):6} moves, depth {st.mean(g['depth'] for g in s):.1f} (seldepth {st.mean(g['seldepth'] for g in s):.1f}), "
+                         f"{ms / len(s):.0f} ms, {sum(g['nodes'] for g in s) / max(ms, 1):,.0f} thousand positions a second")
+    return "\n".join(lines) or "nothing yet"
+
+
+def play(folder, net, minutes, plans):
+    os.makedirs(folder, exist_ok=True)
+    until, plans = time.time() + float(minutes) * 60, [p.split(":") for p in plans]
+    size = lambda kind: 5 if kind == "equal" else 1
+    rows = [[(foe, kind, i) for i in range(int(pairs) // size(kind))] for foe, kind, pairs in plans]
+    jobs, lock = iter([j for t in itertools.zip_longest(*rows) for j in t if j]), threading.Lock()
+
+    def worker(core):
+        while time.time() < until:
+            with lock:
+                job = next(jobs, None)
+            if job is None:
+                return
+            foe, kind, i = job
+            out = f"{folder}/{kind}-{foe}-{i:03}"
+            if not os.path.exists(out + ".txt"):
+                open(out + ".core", "w").write(str(core))
+                versus(core, net, foe, kind, size(kind), 1 + i * size(kind), out)
+    threads = [threading.Thread(target=worker, args=(c,)) for c in CORES]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    print(time.strftime("%H:%M", time.gmtime()), folder, "\n" + report(folder), flush=True)
+
+
+if __name__ == "__main__":
+    print(report(sys.argv[2])) if sys.argv[1] == "report" else play(*sys.argv[2:5], sys.argv[5:])
