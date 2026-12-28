@@ -531,6 +531,26 @@ impl Board {
         (n | b).count_ones() <= 1 || (n == 0 && (b & DARK == 0 || b & !DARK == 0))
     }
 
+    /// Pieces of the side to move that would be lost where they stand: attacked by something
+    /// cheaper, or attacked and not defended.
+    pub fn hanging(&self) -> Bitboard {
+        let (us, them, occ) = (self.color(self.stm), self.color(!self.stm), self.occ());
+        let (pawns, minors) = (self.pieces[0], self.pieces[1] | self.pieces[2]);
+        let mut out = 0;
+        for sq in Squares(us & !pawns & !self.pieces[5]) {
+            let near = self.attackers_to(sq, occ);
+            let cheaper = match sq.bb() {
+                b if b & minors != 0 => pawns,
+                b if b & self.pieces[3] != 0 => pawns | minors,
+                _ => pawns | minors | self.pieces[3],
+            };
+            if near & them & cheaper != 0 || near & them != 0 && near & us == 0 {
+                out |= sq.bb();
+            }
+        }
+        out
+    }
+
     /// Does the exchange started by `m` win at least `threshold` centipawns?
     pub fn see_ge(&self, m: Move, threshold: i32) -> bool {
         const VALUE: [i32; 6] = [100, 320, 330, 500, 950, 20_000];
