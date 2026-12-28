@@ -1689,26 +1689,38 @@ mod quads {
     #[inline]
     unsafe fn dot_sums(prods: &[u8], w: &[i8]) -> [i32; L2] {
         use std::arch::x86_64::*;
-        let mut y = [0i32; L2];
-        // SAFETY: as above; group i's 64 weights start at 64 * i, inside `w`.
-        unsafe {
-            // Four sets of sums, so that no group waits for the one before.
-            let mut acc = [[_mm256_setzero_si256(); 2]; 4];
-            for (i, four) in prods.as_chunks::<4>().0.iter().enumerate() {
-                let x = _mm256_set1_epi32(i32::from_le_bytes(*four));
-                let w = w.as_ptr().add(i * 4 * L2);
-                for (k, a) in acc[i % 4].iter_mut().enumerate() {
+        /// Adds group `at`'s products times weights to `sum`.
+        #[inline(always)]
+        unsafe fn dot(sum: &mut [__m256i; 2], prods: *const u8, w: *const i8, at: usize) {
+            // SAFETY: only reached from `dot_sums`, with a group inside both slices.
+            unsafe {
+                let x = _mm256_set1_epi32(prods.add(4 * at).cast::<i32>().read_unaligned());
+                for (k, sum) in sum.iter_mut().enumerate() {
                     std::arch::asm!("{{vex}} vpdpbusd {0}, {1}, ymmword ptr [{2}]",
-                        inout(ymm_reg) *a, in(ymm_reg) x, in(reg) w.add(32 * k),
+                        inout(ymm_reg) *sum, in(ymm_reg) x, in(reg) w.add(4 * L2 * at + 32 * k),
                         options(pure, readonly, nostack, preserves_flags));
                 }
             }
+        }
+        let mut y = [0i32; L2];
+        let (groups, p, q) = (prods.len() / 4, prods.as_ptr(), w.as_ptr());
+        // SAFETY: as above; every group is below `groups`.
+        unsafe {
+            // Four sets of sums, so that no group waits for the one before.
+            let [mut a, mut b, mut c, mut d] = [[_mm256_setzero_si256(); 2]; 4];
+            for at in (0..groups / 4).map(|i| 4 * i) {
+                dot(&mut a, p, q, at);
+                dot(&mut b, p, q, at + 1);
+                dot(&mut c, p, q, at + 2);
+                dot(&mut d, p, q, at + 3);
+            }
+            for at in groups / 4 * 4..groups {
+                dot(&mut a, p, q, at);
+            }
             for k in 0..2 {
-                let (a, b) = (
-                    _mm256_add_epi32(acc[0][k], acc[1][k]),
-                    _mm256_add_epi32(acc[2][k], acc[3][k]),
-                );
-                _mm256_storeu_si256(y.as_mut_ptr().add(8 * k).cast(), _mm256_add_epi32(a, b));
+                let sum =
+                    _mm256_add_epi32(_mm256_add_epi32(a[k], b[k]), _mm256_add_epi32(c[k], d[k]));
+                _mm256_storeu_si256(y.as_mut_ptr().add(8 * k).cast(), sum);
             }
         }
         y
