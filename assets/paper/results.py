@@ -40,7 +40,7 @@ def strength():
     s.append(text((left + right) / 2, bottom + 46, "Training positions (billions)", 13.5, MUTED, "middle"))
     for e, name in ((3793, "Stockfish 19"), (3770, "Reckless 0.9.0"), (3725, "Berserk 13"), (3679, "Viridithas 15.0.0"), (3632, "Berserk 9"), (3564, "Stockfish 11")):
         s += [line(right, y(e), right + 12, y(e), GRAY, 2), text(right + 18, y(e) + 5, f"{name}, {e:,}", 13, MUTED)]
-    pts = [(2.5, 3570, 3533, 3607, 1), (5, 3594, 3566, 3620, 1), (10, 3633, 3606, 3659, 1), (15.5, 3612, 3591, 3634, 0), (20, 3637, 3616, 3656, 1)]
+    pts = [(2.5, 3570, 3533, 3607, 1), (5, 3598, 3570, 3624, 1), (10, 3624, 3598, 3648, 1), (15.5, 3612, 3591, 3634, 0), (20, 3637, 3616, 3656, 1)]
     done = [p for p in pts if p[4]]
     s.append('<polyline fill="none" stroke="%s" stroke-width="2" points="%s"/>' % (BLUE, " ".join(f"{x(p[0]):.1f},{y(p[1]):.1f}" for p in done)))
     for b, e, lo, hi, full in pts:

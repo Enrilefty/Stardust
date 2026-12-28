@@ -85,6 +85,22 @@ With 220 games the 15.5 billion copy stands at 3612 (3591 to 3634), and exactly 
 
 **20 billion against the ten rated engines**, CCRL Blitz's clock: +44 =162 -34 in 240 games, estimate **3637** (3616 to 3656). In the first 110 games it made +21 =70 -19 and the 10 billion network +19 =72 -19: one point more, too few games to show the +23 of the direct match. Median depth 29 against 25.
 
+| Opponent | CCRL Blitz | v5 at 20 billion |
+|:---|---:|:---:|
+| Stockfish 19 | 3793 | +0 =15 -9 |
+| Reckless 0.9.0 | 3770 | +0 =19 -5 |
+| Berserk 13 | 3725 | +1 =16 -7 |
+| Viridithas 15.0.0 | 3679 | +0 =19 -5 |
+| Berserk 9 | 3632 | +3 =19 -2 |
+| Velvet 7.3.0 | 3614 | +8 =15 -1 |
+| Stockfish 11 | 3564 | +3 =18 -3 |
+| Koivisto 6.0 | 3488 | +9 =14 -1 |
+| Rice 7.0.0 | 3483 | +10 =14 -0 |
+| Marvin 6.3.0 | 3459 | +10 =13 -1 |
+| **All** | | **+44 =162 -34** |
+
+With more games the earlier networks stand at 3598 (3570 to 3624, 124 games, 5 billion) and 3624 (3598 to 3648, 120 games, 10 billion).
+
 **What v5 still does not know.** Error of the score alone on 200,000 positions of each source (29 December, no error margins computed):
 
 | Positions, scored by | 10 billion | 20 billion |

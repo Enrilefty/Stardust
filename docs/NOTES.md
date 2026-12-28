@@ -32,10 +32,10 @@ Start here. This page says where Stardust stands, how it is built, what every tr
 
 | Our own estimate on CCRL's scale | Rating | From |
 |---|---:|---|
-| **v5 after 10 billion positions**, 2 min + 1 s | **3633** (3606 to 3659) | 104 games, ten rated engines: +19 =69 −16 |
+| v5 after 10 billion positions, 2 min + 1 s | 3624 (3598 to 3648) | 120 games, ten rated engines: +21 =79 −20 |
 | **v5 at 20 billion, 2 min + 1 s** | **3637** (3616 to 3656) | 240 games, the same engines: +44 =162 −34 |
 | v5 at 15.5 billion, in mid-training, 2 min + 1 s | 3612 (3591 to 3634) | 220 games, the same engines: +34 =147 −39. No gain over 10 billion in the games both played |
-| v5 after 5 billion positions, 2 min + 1 s | 3594 (3566 to 3620) | 104 games, ten rated engines: +11 =73 −20 |
+| v5 after 5 billion positions, 2 min + 1 s | 3598 (3570 to 3624) | 124 games, ten rated engines: +14 =87 −23 |
 | v5 after 2.5 billion, 2 min + 1 s | 3570 (3533 to 3607) | 100 games, the same engines: +13 =61 −26 |
 | Main with version 3's network, 40 moves a minute | 3510 ± 19 | 420 games, five rated engines |
 
@@ -67,7 +67,7 @@ These are not CCRL ratings. The ranges cover chance only, not the choice of open
 | 25 and 26 Dec | Mentor | the same | the same data | about $2.21 | −45.5 ± 17.8 against Basic |
 | 27 Dec | 10,240 and 4,096 neurons, three-bit weights | RunPod, RTX 4090 | 1 billion each | $1.39 | too slow, and weaker at equal positions |
 | 27 and 28 Dec | Three compact networks (version 4) | RunPod, RTX 4090 | about 14 hours side by side | about $4.90 | weaker on a clock; ended |
-| 28 Dec | **v5** | the same machine | 10 billion, finished at 19:17 IST | inside the same $9 | error on unseen positions 0.00539 at 0.8 billion, 0.00486 at 5.2 billion, 0.00473 at 10 billion; 3633 on our CCRL Blitz estimate |
+| 28 Dec | **v5** | the same machine | 10 billion, finished at 19:17 IST | inside the same $9 | error on unseen positions 0.00539 at 0.8 billion, 0.00486 at 5.2 billion, 0.00473 at 10 billion; 3624 on our CCRL Blitz estimate |
 | 28 to 30 Dec, running | v5 goes on | the same machine | finishes at 20 billion, then with smaller steps to 50 billion and on to 100 billion | planned: at most $22 for the machine | peak learning rate 0.0005 instead of 0.0014. Blitz games every 5 billion; 40/15 for now only at 30 billion (the author, 28 December, 23:55 IST: too long) |
 
 All positions and scores come from Leela Chess Zero's public data. Stockfish's evaluations are never used for training or tuning.

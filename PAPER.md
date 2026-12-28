@@ -111,23 +111,23 @@ For ratings, version 5 played ten engines from the CCRL Blitz list at that list'
 
 *Figure 2. Filled points were joined in order of training. The hollow point is a copy taken in mid-training, while the learning rate was still high.*
 
-| Opponent | CCRL Blitz | v5 at 10 billion |
+| Opponent | CCRL Blitz | v5 at 20 billion |
 |:---|---:|:---:|
-| Stockfish 19 | 3793 | +0 =6 −4 |
-| Reckless 0.9.0 | 3770 | +0 =8 −2 |
-| Berserk 13 | 3725 | +0 =8 −2 |
-| Viridithas 15.0.0 | 3679 | +1 =9 −2 |
-| Berserk 9 | 3632 | +1 =8 −1 |
-| Velvet 7.3.0 | 3614 | +1 =8 −3 |
-| Stockfish 11 | 3564 | +4 =5 −1 |
-| Koivisto 6.0 | 3488 | +4 =6 −0 |
-| Rice 7.0.0 | 3483 | +4 =6 −0 |
-| Marvin 6.3.0 | 3459 | +4 =5 −1 |
-| **All** | | **+19 =69 −16** |
+| Stockfish 19 | 3793 | +0 =15 −9 |
+| Reckless 0.9.0 | 3770 | +0 =19 −5 |
+| Berserk 13 | 3725 | +1 =16 −7 |
+| Viridithas 15.0.0 | 3679 | +0 =19 −5 |
+| Berserk 9 | 3632 | +3 =19 −2 |
+| Velvet 7.3.0 | 3614 | +8 =15 −1 |
+| Stockfish 11 | 3564 | +3 =18 −3 |
+| Koivisto 6.0 | 3488 | +9 =14 −1 |
+| Rice 7.0.0 | 3483 | +10 =14 −0 |
+| Marvin 6.3.0 | 3459 | +10 =13 −1 |
+| **All** | | **+44 =162 −34** |
 
-*Table 4. Wins, draws and losses in 104 games. It fits a rating of 3633 (3606–3659).*
+*Table 4. Wins, draws and losses in 240 games, 24 against each engine. It fits a rating of 3637 (3616–3656).*
 
-At 20 billion positions the network made +44 =162 −34 in 240 games, or **3637** (3616–3656). In the 110 games that both networks played, it made one point more than the 10 billion network, which proves nothing either way. Played directly, 1,000 games at 30,000 positions a move, 20 billion beat 10 billion by **+23 ± 12 Elo**. So more training still helps, though the gain has not yet been shown on a clock.
+The 10 billion network made +21 =79 −20 in 120 games, or 3624 (3598–3648). In the 110 games that both networks had played first, 20 billion made one point more, which proves nothing either way. Played directly, 1,000 games at 30,000 positions a move, 20 billion beat 10 billion by **+23 ± 12 Elo**. So more training still helps, though the gain has not yet been shown on a clock.
 
 ### 6.3 Where games are lost
 
