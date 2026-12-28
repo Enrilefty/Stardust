@@ -62,7 +62,8 @@ These are not CCRL ratings. The ranges cover chance only, not the choice of open
 | 27 Dec | 10,240 and 4,096 neurons, three-bit weights | RunPod, RTX 4090 | 1 billion each | $1.39 | too slow, and weaker at equal positions |
 | 27 and 28 Dec | Three compact networks (version 4) | RunPod, RTX 4090 | about 14 hours side by side | about $4.90 | weaker on a clock; ended |
 | 28 Dec | **v5** | the same machine | 10 billion, finished at 19:17 IST | inside the same $9 | error on unseen positions 0.00539 at 0.8 billion, 0.00486 at 5.2 billion, 0.00473 at 10 billion; games against rated engines next |
-| 28 and 29 Dec, running | v5 goes on | the same machine | to 50 billion | about $6 more | the 10 and 50 billion copies are the fair comparison: those between are caught in mid-training |
+| 28 Dec, running | v5 goes on | the same machine | to 20 billion, its steps shrinking to the end there | inside the $15 limit | compared with 10 billion straight and against rated engines before any more |
+| 28 and 29 Dec, next | v5 again from nothing, slower | the same machine | 10 billion | inside the $15 limit | peak learning rate 0.0005 instead of 0.0014, rising over the first 5%; the question is whether our steps were too large |
 
 All positions and scores come from Leela Chess Zero's public data. Stockfish's evaluations are never used for training or tuning.
 
@@ -84,7 +85,7 @@ On 28 December at 18:25 IST: **$40.00 paid in, $22.29 spent, $17.71 left at RunP
 
 | What | Where | Until |
 |---|---|---|
-| v5's training | RunPod | 50 billion about 11:00 IST on 29 December |
+| v5's training | RunPod | 20 billion about 23:15 IST, then the slower 10 billion until about 03:30 IST on 29 December |
 | 35 search settings tuned together by games, three runs | Kaggle, free | about 02:45 IST on 29 December |
 | Eight search ideas tested at once | the author's Mac, one core | about 21:20 IST |
 
@@ -101,7 +102,7 @@ On 28 December at 18:25 IST: **$40.00 paid in, $22.29 spent, $17.71 left at RunP
 - A training step became 43% faster (760,000 positions a second instead of 533,000, measured alone on the card), used from 10 billion on.
 - The 5 billion copy started a small test at CCRL 40/15's clock: 20 games against five engines.
 - Clock use at 2 min + 1 s is about the same as our opponents': 31 seconds left at the end against their 25.
-- Decided by the author: v5 only; training goes on to 50 billion.
+- Decided by the author: v5 only; training goes on, at first planned to 50 billion. In the evening: stop at 20 billion, judge it, then train again with smaller steps and a warm-up.
 
 ### Before that
 [CHANGELOG.md](CHANGELOG.md) has the engine's changes day by day, [EXPERIMENTS.md](EXPERIMENTS.md) the networks, and [BRANCHES.md](BRANCHES.md) every branch up to 26 December.
