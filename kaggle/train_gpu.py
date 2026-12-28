@@ -1569,6 +1569,10 @@ def main():
         for n, batch in enumerate(batches()):
             if timed and n % 100 == 0:
                 now = time.time()
+                if counted:  # for scripts/feed.py
+                    with open(args.out + ".learned.new", "w") as f:
+                        f.write(str(learned))
+                    os.replace(args.out + ".learned.new", args.out + ".learned")
                 used += now - tick
                 tick = now
                 if progress() >= 1:

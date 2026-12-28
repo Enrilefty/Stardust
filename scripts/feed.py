@@ -22,6 +22,8 @@ ap.add_argument("--scale", type=int, default=1000)
 ap.add_argument("--seed", type=int, default=1)
 ap.add_argument("--piece", type=int, default=250 << 20, help="bytes")
 ap.add_argument("--held-out", default="", help="write a million positions of one piece here first, and never feed that piece")
+ap.add_argument("--local", default="", help="shards already on this machine: linked among the new ones, once each, and never deleted")
+ap.add_argument("--follow", default="", help="files where trainers write how many positions they have learned: stay one window ahead")
 ap.add_argument("--stop-after", type=int, default=0, help="shards, for a test")
 a = ap.parse_args()
 HF, LEAST = "https://huggingface.co", 100_000  # fewer positions than this in a shard is a failure
@@ -80,8 +82,35 @@ def get(url, start, end):
 lock, made = threading.Lock(), [0, 0]
 
 
+def done(key, count):
+    with lock:
+        with open(f"{a.shards}/taken.txt", "a") as f:
+            f.write(key + "\n")
+        made[0] += 1
+        made[1] += count
+        for old in sorted(glob.glob(f"{a.shards}/[0-9]*.bin"))[: -a.window]:
+            os.remove(old)  # of a linked shard, only the link
+    return True
+
+
+def ahead():
+    """Whether the trainers have enough that they have not seen: the window is full and they learned less than was made since."""
+    if not a.follow or len(glob.glob(f"{a.shards}/[0-9]*.bin")) < a.window:
+        return False
+    learned = max([int(open(p).read() or 0) for p in glob.glob(a.follow)], default=0)
+    if not base:
+        base.extend((learned, made[1]))
+    return made[1] - base[1] > learned - base[0]
+
+
+base = []
+
+
 def shard(number, key, url, size, start, seed):
     out = f"{a.shards}/{number:06d}"
+    if url.startswith("/"):
+        os.symlink(url, out + ".bin")
+        return done(key, size // 32)
     piece = f"{'/dev/shm' if os.path.isdir('/dev/shm') else a.shards}/feed-{os.getpid()}-{number}.binpack"
     try:
         end = min(size, start + a.piece)
@@ -98,15 +127,8 @@ def shard(number, key, url, size, start, seed):
         count = os.path.getsize(out + ".tmp") // 32
         if count < LEAST:
             raise OSError(f"only {count} positions")
-        with lock:
-            os.replace(out + ".tmp", out + ".bin")
-            with open(f"{a.shards}/taken.txt", "a") as f:
-                f.write(key + "\n")
-            made[0] += 1
-            made[1] += count
-            for old in sorted(glob.glob(f"{a.shards}/[0-9]*.bin"))[: -a.window]:
-                os.remove(old)
-        return True
+        os.replace(out + ".tmp", out + ".bin")
+        return done(key, count)
     except Exception as e:
         say("FAILED", key, type(e).__name__, str(e)[:100])
         if os.path.exists(out + ".tmp"):
@@ -127,6 +149,12 @@ def pieces():
     while True:
         todo = [(f"{turn}:{url.rsplit('/', 1)[1]}:{at}", url, size, at) for url, size in all_files for at in range(0, size, a.piece)]
         random.Random(a.seed * 1000 + turn).shuffle(todo)
+        if not turn:
+            here = [(f"0:{p}:0", p, os.path.getsize(p), 0) for p in sorted(glob.glob(a.local))] if a.local else []
+            todo += here
+            random.Random(a.seed).shuffle(todo)
+            if here:
+                say(f"{len(here)} shards of this machine among {len(todo)} pieces")
         for n, (key, url, size, at) in enumerate(todo):
             if key not in taken and key.split(":", 1)[1] not in spare:
                 yield key, url, size, at, (a.seed * 1000 + turn) * 100_000 + n + 1
@@ -148,12 +176,14 @@ number = max([int(os.path.basename(p)[:6]) for p in glob.glob(f"{a.shards}/[0-9]
 with cf.ThreadPoolExecutor(a.workers) as pool:
     running = set()
     while not (a.stop_after and made[0] >= a.stop_after):
+        while ahead():
+            time.sleep(1)
         while len(running) < a.workers:
             number += 1
             running.add(pool.submit(shard, number, *next(source)))
-        done, running = cf.wait(running, return_when=cf.FIRST_COMPLETED)
-        for d in done:
-            failures = 0 if d.result() else failures + 1
+        ended, running = cf.wait(running, return_when=cf.FIRST_COMPLETED)
+        for job in ended:
+            failures = 0 if job.result() else failures + 1
         if failures > 20:
             raise SystemExit("too many failures in a row")
         say(f"{made[0]} shards, {made[1]:,} positions, {made[1] / (time.time() - begun):,.0f} a second")

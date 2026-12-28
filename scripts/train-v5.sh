@@ -8,7 +8,8 @@
 main() {
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-mkdir -p "$WORK/out" "$WORK/shards" "$WORK/checks" "$WORK/logs"
+SHARDS=${SHARDS:-$WORK/shards}
+mkdir -p "$WORK/out" "$SHARDS" "$WORK/checks" "$WORK/logs"
 cd "$HERE" || exit 1
 say() { echo "$(date -u +%H:%M) $*" | tee -a "$WORK/result.txt"; }
 exec 9> "$WORK/lock"
@@ -24,9 +25,9 @@ export PATH="$HOME/.cargo/bin:$PATH" RUSTFLAGS="-C target-cpu=native"
 POSITIONS=${POSITIONS:-10000000000} KEEP_AT=${KEEP_AT-2.5e9,5e9} BATCH=${BATCH:-65536} LR=${LR:-0.002} EPOCH=${EPOCH:-250000000}
 RUNS=${RUNS:-full plain}
 
-python3 -u scripts/feed.py "$WORK/shards" --tools "$HERE" --held-out "$WORK/checks/test.bin" --keep "${KEEP:-3}" \
-  --window "${WINDOW:-60}" --workers "${WORKERS:-6}" >> "$WORK/logs/feed.txt" 2>&1 9>&- & feeder=$!
-until [ "$(ls "$WORK"/shards/*.bin 2>/dev/null | wc -l)" -ge "${FIRST:-20}" ]; do
+python3 -u scripts/feed.py "$SHARDS" --tools "$HERE" --held-out "$WORK/checks/test.bin" --keep "${KEEP:-3}" \
+  --local "${LOCAL:-}" --follow "$WORK/out/*.learned" --window "${WINDOW:-60}" --workers "${WORKERS:-6}" >> "$WORK/logs/feed.txt" 2>&1 9>&- & feeder=$!
+until [ "$(ls "$SHARDS"/*.bin 2>/dev/null | wc -l)" -ge "${FIRST:-20}" ]; do
   kill -0 $feeder 2>/dev/null || stop "no data: $(tail -1 "$WORK/logs/feed.txt")"
   over; sleep 5
 done
@@ -38,7 +39,7 @@ pids=()
 for n in $RUNS; do
   less=(); [ "$n" = plain ] && less=(--no-verdicts)
   OMP_NUM_THREADS=2 python3 -u kaggle/train_gpu.py --arch nova --kings squares --hidden 1024 --l2 32 --l3 32 --lr "$LR" --batch "$BATCH" \
-    --watch "$WORK/shards/*.bin" --test "$WORK/checks/test.bin" --positions "$POSITIONS" --keep-at "$KEEP_AT" --epoch-positions "$EPOCH" \
+    --watch "$SHARDS/*.bin" --test "$WORK/checks/test.bin" --positions "$POSITIONS" --keep-at "$KEEP_AT" --epoch-positions "$EPOCH" \
     --patience 100000 "${extra[@]}" "${less[@]}" --out "$WORK/out/$n.nnue" >> "$WORK/out/$n.nnue.log" 2>&1 9>&- & pids+=($!)
 done
 bad=0
