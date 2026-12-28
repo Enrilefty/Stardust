@@ -1,6 +1,6 @@
 # History: what worked and what did not
 
-Every test up to 27 December 2026, with its branch, commit and games. Later results are in [EXPERIMENTS.md](EXPERIMENTS.md) and [SEARCH.md](SEARCH.md).
+Every test up to 27 December 2026, with its branch, commit and games. Scripts named here that are no longer on `main` are in commit [`620c36e`](https://github.com/farilyaz/Stardust/tree/620c36e). Later results are in [EXPERIMENTS.md](EXPERIMENTS.md) and [SEARCH.md](SEARCH.md).
 
 | Change | Result |
 |---|---|

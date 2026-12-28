@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/stardust-logo-white.png">
-  <img src="assets/stardust-logo-black.png" alt="Stardust's logo, a spiral galaxy" width="128">
+  <img src="assets/stardust-logo-black.png" alt="Stardust's logo, a spiral galaxy" width="88">
 </picture>
 
 <h1>Stardust</h1>
@@ -52,13 +52,13 @@ Every change is in the [changelog](CHANGELOG.md), and every result, failures inc
 
 ## Install
 
-**Linux and macOS:** this puts the right build for your processor into `~/.local/bin`.
+**Linux and macOS**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/farilyaz/Stardust/main/install.sh | sh
 ```
 
-**Windows, or by hand:** download your platform's file from [Releases](https://github.com/farilyaz/Stardust/releases/latest). Take the `avx2` build if your processor has AVX2, as most since 2015 do.
+**Windows:** download the file for your processor from [Releases](https://github.com/farilyaz/Stardust/releases/latest).
 
 **From source**, with [Rust](https://rustup.rs) 1.95 or newer:
 
@@ -66,7 +66,7 @@ curl -fsSL https://raw.githubusercontent.com/farilyaz/Stardust/main/install.sh |
 cargo install --locked --git https://github.com/farilyaz/Stardust
 ```
 
-Put `RUSTFLAGS="-C target-cpu=native"` in front for a faster build. Check any install with `stardust bench`.
+A shorter install link and more command-line tools are coming soon.
 
 ## Use it
 
@@ -104,16 +104,6 @@ cutechess-cli -engine cmd=stardust name=Stardust -engine cmd=stockfish \
 </details>
 
 To run the website on your own computer, use `cargo run --release -- serve` and open <http://localhost:8080>.
-
-## Files
-
-| Folder | What it holds |
-|:---|:---|
-| [`src`](src) | The engine |
-| [`nets`](nets) | The networks built into it |
-| [`kaggle`](kaggle), [`tools`](tools), [`books`](books) | Training, testing and opening books |
-| [`web`](web), [`wasm`](wasm) | The website and the browser build |
-| [`docs`](docs/README.md) | Notes, experiments, costs and match records |
 
 ## Contributing
 

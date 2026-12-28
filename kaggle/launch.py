@@ -4,8 +4,6 @@
     python3 kaggle/launch.py gen    SEED...      # start one self-play notebook per seed (CPU)
     python3 kaggle/launch.py games  SEED...      # score a month of Lichess games with Stardust (CPU)
     python3 kaggle/launch.py leela N REPO FILE   # convert one Leela-scored binpack from Hugging Face (CPU)
-    python3 kaggle/launch.py nova [HOURS] [ROUND] # train Nova on Leela months; round 2+ continues the last round (GPU)
-    python3 kaggle/launch.py v3 [HOURS] [ROUND]   # the fast 1024 net on Leela data, 5-10 hour checked rounds (GPU)
     python3 kaggle/launch.py tune                # retune the 41 search settings (CPU)
     python3 kaggle/launch.py train  [HOURS]      # train on the dataset and every finished
                                                  # self-play notebook (GPU)
@@ -126,46 +124,6 @@ elif what == "leela":
     n, repo, file = int(sys.argv[2]), sys.argv[3], sys.argv[4]
     push(f"stardust-leela-{n}", f"stardust-leela-{n}",
          notebook("leela.ipynb", {"N": n, "REPO": repo, "FILE": file}), gpu=False)
-elif what == "nova":
-    # nova HOURS ROUND [FROM]: round r continues round FROM's network (default r-1).
-    # Keep runs to 2-3 hours and check each before the next.
-    hours = float(sys.argv[2]) if len(sys.argv) > 2 else 3
-    r = int(sys.argv[3]) if len(sys.argv) > 3 else 1
-    src = int(sys.argv[4]) if len(sys.argv) > 4 else r - 1
-    slug = lambda r: "stardust-nova-train" + ("" if r == 1 else f"-{r}")
-    settings = {"HOURS": hours}
-    if r > 1:
-        settings.update(MONTHS="apr jun feb mar may jan", KEEP=4, LR=0.0004, CONVERTERS=3)
-    check_quota(hours)
-    push(slug(r), slug(r), notebook("nova.ipynb", settings), gpu=True,
-         kernels=[f"{USER}/{slug(src)}"] if r > 1 else [])
-elif what == "v3":
-    # v3 HOURS ROUND [FROM]: the fast 1024 network (SDNNUE03) on Leela data, in checked chunks.
-    # Round 1 continues the installed network; round r continues round FROM's (default r-1).
-    # Add "threats" to train the same round with threat inputs (branch `threats`), from
-    # the plain round FROM's network: the two runs differ only in the threat table.
-    threats = "threats" in sys.argv
-    hard = "hard" in sys.argv  # hard-example weighting; its own line of kernels, stardust-v3h-train-N
-    argv = [a for a in sys.argv if a not in ("threats", "hard")]
-    hours = float(argv[2]) if len(argv) > 2 else 3
-    r = int(argv[3]) if len(argv) > 3 else 1
-    src = int(argv[4]) if len(argv) > 4 else r - 1
-    slug = lambda r, t=False, hd=False: f"stardust-v3{'t' if t else ''}{'h' if hd else ''}-train-{r}"
-    settings = {"HOURS": hours, "ARCH": "v3", "LR": 0.0003}
-    if threats:
-        settings.update(BRANCH="threats", THREATS=True)
-    if hard:
-        settings.update(HARD=1.0)
-    if r > 1:
-        settings.update(MONTHS=["apr jun", "feb mar", "may jan"][r % 3], KEEP=4)
-    if hours > 4:
-        # Long rounds see more data: four months, converted three at a time.
-        settings.update(MONTHS=["apr jun feb mar", "feb mar may jan", "may jan apr jun"][r % 3], CONVERTERS=3)
-    # A threats round after round 2 continues the threats line, so its table keeps training.
-    src_slug = slug(src, threats and src >= 2)
-    check_quota(hours)
-    push(slug(r, threats, hard), slug(r, threats, hard), notebook("nova.ipynb", settings), gpu=True,
-         kernels=[f"{USER}/{src_slug}"] if r > 1 else [])
 elif what == "slopes":
     # slopes SEED [HOURS] [NODES] [REF]: which way each search setting should go (`pruning-slopes`, CPU).
     # Runs with different seeds add up: tools/pruning_step.py.

@@ -10,6 +10,7 @@ What changed in the engine, newest first. Elo is from matches at 60 s + 0.6 s ag
 - Stardust also goes by **Starbreaker**, its name for the CCRL lists.
 - **StarWanderer is gone.** The experimental engine with a learned move pruner never beat Stardust, so its code, network and options (`WorthFile`, `WorthMode`, `WorthPruneDepth`) are removed; about 1,460 lines of Rust less. Stardust plays the same: 40 searches to depth 14 gave identical moves, scores and node counts. How it worked and where its code is: [docs/archive/MOVE-PRUNER.md](docs/archive/MOVE-PRUNER.md).
 - Releases will include `linux-arm64-musl`, a static ARM build for Android and Alpine, asked for by Arzam18 ([issue 54](https://github.com/farilyaz/Stardust/issues/54)).
+- Leftover scripts of ended work are gone: Nova and version 3 training on Kaggle, neuron pruning and the graphics card speed test. All are in commit `620c36e`.
 - The repository is tidier: notes in `docs/`, scripts in `tools/`, one paper instead of two. The archived 512-neuron network is gone from `main`; it is in the tag `v2.0.0`.
 
 ### 2026-12-28
