@@ -34,7 +34,8 @@ done
 python3 kaggle/pairs.py "$WORK/checks/test.bin" 2000 > "$WORK/checks/inputs.txt" 2>&1 || stop "wrong inputs: $(tail -1 "$WORK/checks/inputs.txt")"
 say "$(tail -1 "$WORK/checks/inputs.txt")"
 say "about \$$(spent) spent so far; training $RUNS on $POSITIONS positions each"
-extra=(); [ -n "${INSIDE:-}" ] && extra=(--extra "$(ls $INSIDE | paste -sd,)" --extra-share 0.1)
+# A tenth from inside searches: INSIDE names the first files (a twentieth of them is held out), INSIDE_MORE all others.
+extra=(); [ -n "${INSIDE:-}" ] && extra=(--extra "$(ls $INSIDE | paste -sd,)" --extra-watch "${INSIDE_MORE:-}" --extra-share 0.1)
 pids=()
 for n in $RUNS; do
   less=(); [ "$n" = plain ] && less=(--no-verdicts)
