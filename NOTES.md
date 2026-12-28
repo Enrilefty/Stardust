@@ -30,6 +30,7 @@ Start here. This page says where Stardust stands, how it is built, what every tr
 | Our own estimate on CCRL's scale | Rating | From |
 |---|---:|---|
 | **v5 after 10 billion positions**, 2 min + 1 s | **3633** (3606 to 3659) | 104 games, ten rated engines: +19 =69 −16 |
+| **v5 at 20 billion, 2 min + 1 s** | **3637** (3609 to 3666) | 110 games, the same engines: +21 =70 −19 |
 | v5 at 15.5 billion, in mid-training, 2 min + 1 s | 3612 (3591 to 3634) | 220 games, the same engines: +34 =147 −39. No gain over 10 billion in the games both played |
 | v5 after 5 billion positions, 2 min + 1 s | 3594 (3566 to 3620) | 104 games, ten rated engines: +11 =73 −20 |
 | v5 after 2.5 billion, 2 min + 1 s | 3570 (3533 to 3607) | 100 games, the same engines: +13 =61 −26 |
@@ -95,6 +96,7 @@ On 28 December at 23:38 IST: **$80.00 paid in, $24.20 spent, $55.80 left at RunP
 ### 28 December 2026
 - v5 trained past 8 billion positions. Its 2.5 and 5 billion copies played ten rated engines (table above).
 - v5's finished 10 billion network scored 51% against the ten engines at 2 min + 1 s: 53.5 points against 49 for the 5 billion copy in the same games. Its 40/15 games are running.
+- The second 10 billion positions did not help v5 on older and newer Leela games than those it trains on. From 50 billion on, those join the training.
 - v5 at 20 billion beat its 10 billion network by +23 ± 12 Elo in 1,000 direct games at 30,000 positions a move: more training still helps.
 - The present search played Stockfish's on equal networks and lost both matches (lesson 4).
 - The new search was written. With hand-set numbers it is level with the present one: +65 =63 −64.

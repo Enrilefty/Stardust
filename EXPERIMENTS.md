@@ -83,6 +83,26 @@ What the games show: v5 made 27.5 of 50 points as White and 16 of 50 as Black, a
 
 With 220 games the 15.5 billion copy stands at 3612 (3591 to 3634), and exactly level with 10 billion on the 120 games both played (60.5 points each).
 
+**20 billion against the ten rated engines**, CCRL Blitz's clock: +21 =70 -19 in 110 games, estimate **3637** (3609 to 3666). The 10 billion network made +19 =72 -19 in the same games, so this is one point more: too few games to show the +23 of the direct match. Median depth 29 against 25.
+
+**What v5 still does not know.** Error of the score alone on 200,000 positions of each source (29 December, no error margins computed):
+
+| Positions, scored by | 10 billion | 20 billion |
+|---|---:|---:|
+| Leela games of 2023/24, BT6 (what it trains on) | 0.00314 | 0.00301 |
+| Our own held-out positions | 0.00352 | 0.00335 |
+| Leela games of 2025/26 (T91), BT4 | 0.00181 | 0.00187 |
+| Leela games of 2021/22 (T77, T78), BT4 | 0.00331 | 0.00341 |
+| Leela games after a random move, BT6 | 0.00364 | 0.00355 |
+| Inside Stockfish's searches, BT6 (measured only, not trained on) | 0.00573 | 0.00562 |
+| Inside our searches, scored by v3 (a tenth of the training) | 0.00463 | 0.00463 |
+
+- The second 10 billion helped where the training data comes from, by 4 to 5%, and not on older or newer Leela games.
+- The tenth from inside searches carries the scores of v3's network, which v5 has long passed. About 337 million positions, each used about seven times so far; no progress on them.
+- About a quarter of the prepared positions was deleted unseen while others were used twice (calculated from the window's size).
+
+**Changes from 50 billion on:** 67 GB more of Leela's games (2021/22 and 2025/26), about 31 to 44 billion different usable positions; unused positions first; the feed waits when the network is away. Effect on playing strength not measured yet.
+
 **The 10 billion network at CCRL 40/15's clock** was stopped after seven games: +2 =4 -1, six of them as White. Too few for a rating.
 
 **A faster training step.** Adding up the first layer's rows as a sparse matrix product, one table instead of two, and updating the averaged weights every eighth step: 43.1 ms instead of 61.5 ms for 32,768 positions, 760,000 a second instead of 533,000 on an RTX 4090 with nothing else running. The gradients agree to 5e-7 before rounding. 16-bit arithmetic gave no gain. It is used from 10 billion positions on.
