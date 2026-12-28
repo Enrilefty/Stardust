@@ -10,7 +10,7 @@ takes one in six). SHARDS/taken.txt remembers the pieces, so a restart goes on w
 
 Data: Leela Chess Zero games, scored again by Leela's BT6 and BT4 networks; xushawn on Hugging Face, ODbL.
 """
-import argparse, concurrent.futures as cf, glob, json, os, random, re, struct, subprocess, threading, time, urllib.request
+import argparse, concurrent.futures as cf, glob, json, os, random, re, shutil, struct, subprocess, threading, time, urllib.request
 
 ap = argparse.ArgumentParser()
 ap.add_argument("shards")
@@ -165,7 +165,7 @@ if a.held_out and not os.path.exists(a.held_out):
     url, size = files()[0]
     if not shard(0, "held-out", url, size, 0, 1):
         raise SystemExit("no test positions")
-    os.replace(f"{a.shards}/000000.bin", a.held_out)
+    shutil.move(f"{a.shards}/000000.bin", a.held_out)  # may be on another disk
     with open(a.held_out, "r+b") as f:  # from all over the piece: its games follow each other
         b = f.read()
         step = max(1, len(b) // 32 // 1_000_000)
