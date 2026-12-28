@@ -10,20 +10,22 @@ import collections, glob, itertools, math, os, re, statistics as st, subprocess,
 
 BASE = "/workspace/games"
 CORES = [int(c) for c in os.environ.get("CORES", "8 10 12 13 14 15 16 17 18 19").split()]
-# The 1 billion copy plays with befcdfb to the end; every later match with 4930665, the same searches but faster.
-SOURCE = "/workspace/cost" if sys.argv[2].rstrip("/").endswith(("/1b", "/1b-raw", "/early2")) else "/workspace/cost-4930665"
-ENGINE = SOURCE + "/target/release/stardust"
+# FAST: 4930665 asking only for the first line of each row: the same searches, about 8% faster on this machine.
+SOURCE = os.environ.get("SOURCE", "/workspace/cost-4930665")
+ENGINE = os.environ.get("ENGINE", SOURCE + "/target/release/stardust")
+BIN = f"{BASE}/bin-{os.path.basename(ENGINE if 'ENGINE' in os.environ else SOURCE)}"
 FOES = {"v3net": (ENGINE, "/workspace/cost/nets/stardust.nnue"), "v4": (ENGINE, "/workspace/games/compact.nnue"),
         "v3": ("/workspace/v3src/target/release/stardust", None), "stockfish": ("/workspace/sf/src/stockfish", None)}
+# Other engines: every program in /workspace/foes is called by its file's name.
+FOES.update({os.path.basename(p): (p, None) for p in sorted(glob.glob("/workspace/foes/*")) if os.path.isfile(p)})
 KINDS = {"equal": (["--nodes", "30000"], "books/varied.txt"), "fast": (["--tc", "10+0.1"], "books/varied.txt"),
          "slow": (["--tc", "60+0.6"], "books/varied.txt"), "ccrl": (["--tc", "40/60"], "books/natural.txt")}
 
 
 def named(name, program):
     """The match program calls an engine by its file's name."""
-    folder = f"{BASE}/bin" if SOURCE == "/workspace/cost" else f"{BASE}/bin-4930665"
-    path = f"{folder}/{name}"
-    os.makedirs(folder, exist_ok=True)
+    path = f"{BIN}/{name}"
+    os.makedirs(BIN, exist_ok=True)
     if not os.path.islink(path):
         os.symlink(program, path)
     return path
@@ -101,7 +103,7 @@ def play(folder, net, minutes, plans):
     threads = [threading.Thread(target=worker, args=(c,)) for c in CORES]
     [t.start() for t in threads]
     [t.join() for t in threads]
-    print(time.strftime("%H:%M", time.gmtime()), folder, "with", SOURCE, "\n" + report(folder), flush=True)
+    print(time.strftime("%H:%M", time.gmtime()), folder, "with", ENGINE, "\n" + report(folder), flush=True)
 
 
 if __name__ == "__main__":
