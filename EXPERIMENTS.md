@@ -79,6 +79,10 @@ What the games show: v5 made 27.5 of 50 points as White and 16 of 50 as Black, a
 
 **The copy at 15.5 billion, caught in mid-training**, same engines, clock and search: +17 =63 -16 in 96 games, 48.5 points; the finished 10 billion network made 51 in the same games. CCRL Blitz estimate 3619 (3587 to 3653) against 3624 (3598 to 3648, 120 games by then). No gain seen, although its error on unseen positions was lower (0.00469 against 0.00473). Its learning rate was still 0.0002, five times that at the end of the 10 billion training.
 
+**20 billion against 10 billion.** The training was brought to its end at 20 billion as well, so both networks are finished. Straight against each other, 30,000 positions a move, varied openings, 1,000 games: +345 =377 -278, **+23 ± 12 Elo** for 20 billion. Error on unseen positions 0.00456 against 0.00473. This is the network's judgement alone at a small number of positions; games on a clock follow.
+
+With 220 games the 15.5 billion copy stands at 3612 (3591 to 3634), and exactly level with 10 billion on the 120 games both played (60.5 points each).
+
 **The 10 billion network at CCRL 40/15's clock** was stopped after seven games: +2 =4 -1, six of them as White. Too few for a rating.
 
 **A faster training step.** Adding up the first layer's rows as a sparse matrix product, one table instead of two, and updating the averaged weights every eighth step: 43.1 ms instead of 61.5 ms for 32,768 positions, 760,000 a second instead of 533,000 on an RTX 4090 with nothing else running. The gradients agree to 5e-7 before rounding. 16-bit arithmetic gave no gain. It is used from 10 billion positions on.
