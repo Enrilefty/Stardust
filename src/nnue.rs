@@ -221,6 +221,8 @@ pub const BIG_MAGIC: &[u8; 8] = b"SDNNUE20";
 const BIG_STACKS: usize = 32;
 /// Neurons a block of its rows is added up in.
 const TILE: usize = 128;
+/// Bytes the processor fetches at a time.
+const LINE: usize = if cfg!(target_vendor = "apple") { 128 } else { 64 };
 
 /// Which clipped values the pairwise products multiply. Every side has a low and a high half.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -1151,9 +1153,11 @@ impl Network {
 
     /// Adds and takes away rows of the v5 network. A block of neurons stays in registers until
     /// every row has been through it. Piece rows are summed first, since they count in steps.
-    fn join(&self, acc: &mut [i16], adds: &Rows, subs: &Rows) {
-        let (acc, _) = acc[..self.hidden].as_chunks_mut::<TILE>();
-        for (t, acc) in acc.iter_mut().enumerate() {
+    fn join(&self, from: &[i16], to: &mut [i16], adds: &Rows, subs: &Rows) {
+        let (to, _) = to[..self.hidden].as_chunks_mut::<TILE>();
+        let (from, _) = from[..self.hidden].as_chunks::<TILE>();
+        for (t, (to, from)) in to.iter_mut().zip(from).enumerate() {
+            let mut acc = *from;
             let tile = |f: u32| -> &[i8; TILE] {
                 self.big_row(f)[t * TILE..].first_chunk().expect("rows are whole tiles")
             };
@@ -1164,7 +1168,16 @@ impl Network {
                     acc[i] += steps[i] << self.shift;
                 }
             }
-            add_tiles(acc, adds.rest.all(), subs.rest.all(), tile);
+            add_tiles(&mut acc, adds.rest.all(), subs.rest.all(), tile);
+            *to = acc;
+        }
+    }
+
+    /// Asks the processor to bring a row into its cache.
+    #[inline(always)]
+    fn fetch(&self, row: u32) {
+        for line in self.big_row(row).chunks(LINE) {
+            crate::tt::prefetch(&line[0]);
         }
     }
 
@@ -1172,8 +1185,7 @@ impl Network {
         let (mut rows, mut lists) = (Vec::with_capacity(128), Lists::default());
         crate::inputs::list(board, view, &mut rows);
         rows.into_iter().for_each(|x| lists.adds.push(x));
-        acc.copy_from_slice(&self.feature_biases);
-        self.join(acc, &lists.adds, &lists.subs);
+        self.join(&self.feature_biases, acc, &lists.adds, &lists.subs);
     }
 
     fn update_big(
@@ -1191,9 +1203,17 @@ impl Network {
             adds.clear();
             subs.clear();
             let to = &mut next.0[view.idx() * h..][..h];
-            if change.rows(old, new, view, |x| subs.push(x), |x| adds.push(x)) {
-                to.copy_from_slice(&prev.0[view.idx() * h..][..h]);
-                self.join(to, adds, subs);
+            // The rows lie all over a large table: ask for each as soon as it is known.
+            let gone = |x| {
+                self.fetch(x);
+                subs.push(x)
+            };
+            let come = |x| {
+                self.fetch(x);
+                adds.push(x)
+            };
+            if change.rows(old, new, view, gone, come) {
+                self.join(&prev.0[view.idx() * h..][..h], to, adds, subs);
             } else {
                 self.refresh_big(new, view, to);
             }
