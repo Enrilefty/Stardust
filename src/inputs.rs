@@ -123,6 +123,9 @@ fn flip(board: &Board, view: Color) -> u8 {
     (if view == Color::White { 0 } else { 56 }) ^ if mirrored(board, view) { 7 } else { 0 }
 }
 
+/// A table (0 pieces, 1 lost, 2 even), and the piece it speaks of.
+type Mark = (u8, Color, Kind, u8);
+
 /// What a move changes, before it is seen from a side.
 #[derive(Clone, Default)]
 pub struct Change {
@@ -131,6 +134,10 @@ pub struct Change {
     /// The boards `judged` belongs to, by their hash.
     keys: [u64; 2],
     judged: [[[Bitboard; 2]; 2]; 2],
+    /// Pieces that left or came, and verdicts that ended or began: table, colour, kind, square.
+    left: Vec<Mark>,
+    came: Vec<Mark>,
+    seen: pairs::Seen,
     pawns: bool,
     material: bool,
     none: bool,
@@ -151,6 +158,26 @@ impl Change {
         let was = known.map_or_else(|| verdicts(old), |i| self.judged[i]);
         self.judged = [was, verdicts(new)];
         self.keys = [old.hash, new.hash];
+        self.left.clear();
+        self.came.clear();
+        for c in Color::ALL {
+            let ([lost, even], [lost_now, even_now]) =
+                (self.judged[0][c.idx()], self.judged[1][c.idx()]);
+            let any = lost ^ lost_now | even ^ even_now;
+            for k in Kind::ALL {
+                let (x, y) = (old.bb(c, k), new.bb(c, k));
+                if x == y && any & x == 0 {
+                    continue;
+                }
+                let mut mark = |table, was: Bitboard, is: Bitboard| {
+                    Squares(was & !is).for_each(|sq| self.left.push((table, c, k, sq.0)));
+                    Squares(is & !was).for_each(|sq| self.came.push((table, c, k, sq.0)));
+                };
+                mark(0, x, y);
+                mark(1, x & lost, y & lost_now);
+                mark(2, x & even, y & even_now);
+            }
+        }
         self.pawns = !same(Kind::Pawn);
         self.material = Color::ALL.into_iter().any(|c| {
             Kind::ALL.into_iter().any(|k| old.bb(c, k).count_ones() != new.bb(c, k).count_ones())
@@ -160,7 +187,7 @@ impl Change {
     /// The rows that go and come for `view`. False if the board is mirrored now and was not, or
     /// the other way round: then every row is another one.
     pub fn rows(
-        &self,
+        &mut self,
         old: &Board,
         new: &Board,
         view: Color,
@@ -174,41 +201,26 @@ impl Change {
         if f != flip(new, view) {
             return false;
         }
-        for p in self.gone.all() {
-            p.seen(view, f).into_iter().for_each(|x| gone(PAIRS as u32 + x));
-        }
-        for p in self.come.all() {
-            p.seen(view, f).into_iter().for_each(|x| come(PAIRS as u32 + x));
-        }
+        let first = PAIRS as u32;
+        self.gone.seen(view, f, first, &mut self.seen).iter().for_each(|&x| gone(x));
+        self.come.seen(view, f, first, &mut self.seen).iter().for_each(|&x| come(x));
         let (a, b) = (block(old, view), block(new, view));
-        let [was, is] = &self.judged;
-        for c in Color::ALL {
-            for k in Kind::ALL {
-                let (x, y) = (old.bb(c, k), new.bb(c, k));
-                let (x, y) = if a == b { (x & !y, y & !x) } else { (x, y) };
-                for sq in Squares(x) {
-                    gone(piece(a, view, c, k, sq.0 ^ f));
-                }
-                for sq in Squares(y) {
-                    come(piece(b, view, c, k, sq.0 ^ f));
-                }
-            }
-            for v in 0..2 {
-                let (x, y) = (was[c.idx()][v], is[c.idx()][v]);
-                for (squares, board, out) in [
-                    (x & !y, old, &mut gone as &mut dyn FnMut(u32)),
-                    (y & !x, new, &mut come as &mut dyn FnMut(u32)),
-                ] {
-                    for sq in Squares(squares) {
-                        if let Some((_, k)) = board.piece_at(sq) {
-                            out(verdict(v, view, c, k, sq.0 ^ f));
-                        }
-                    }
-                }
+        // In another block every piece has another row, so the changed ones are not enough.
+        let mark = |block, &(table, c, k, sq): &Mark| match table {
+            0 if a != b => None,
+            0 => Some(piece(block, view, c, k, sq ^ f)),
+            v => Some(verdict(v as usize - 1, view, c, k, sq ^ f)),
+        };
+        self.left.iter().filter_map(|m| mark(a, m)).for_each(&mut gone);
+        self.came.iter().filter_map(|m| mark(b, m)).for_each(&mut come);
+        if a != b {
+            for (c, k) in Color::ALL.into_iter().flat_map(|c| Kind::ALL.map(|k| (c, k))) {
+                Squares(old.bb(c, k)).for_each(|sq| gone(piece(a, view, c, k, sq.0 ^ f)));
+                Squares(new.bb(c, k)).for_each(|sq| come(piece(b, view, c, k, sq.0 ^ f)));
             }
         }
         if self.pawns {
-            let (x, y) = (Pawns::of(old, view), Pawns::of(new, view));
+            let (x, y) = (Pawns::of(old, view, f), Pawns::of(new, view, f));
             x.unlike(&y, &mut gone);
             y.unlike(&x, &mut come);
         }
@@ -235,54 +247,58 @@ fn verdict(v: usize, view: Color, c: Color, k: Kind, seen: u8) -> u32 {
     (VERDICTS + ((v * 2 + (c != view) as usize) * 5 + k.idx()) * 64 + seen as usize) as u32
 }
 
-/// A side's view of all pawns: their numbers, rising, and which of them are passed.
+/// The pawns as a side sees them, its own first, and which of them are passed.
 struct Pawns {
-    all: [u8; 16],
-    n: usize,
-    set: [u64; 2],
-    passed: [u64; 2],
+    set: [Bitboard; 2],
+    passed: [Bitboard; 2],
+}
+
+/// Squares on the same or a neighbouring file.
+fn beside(files: Bitboard) -> Bitboard {
+    files | files << 1 & !0x0101_0101_0101_0101 | files >> 1 & !0x8080_8080_8080_8080
 }
 
 impl Pawns {
-    fn of(board: &Board, view: Color) -> Self {
-        let f = flip(board, view);
-        let mut p = Pawns { all: [0; 16], n: 0, set: [0; 2], passed: [0; 2] };
-        for (side, c) in [view, !view].into_iter().enumerate() {
-            for sq in Squares(board.bb(c, Kind::Pawn)) {
-                p.set[side] |= 1 << (sq.0 ^ f);
+    fn of(board: &Board, view: Color, flip: u8) -> Self {
+        let turned = |c| {
+            let x = board.bb(c, Kind::Pawn);
+            let x = if flip & 56 != 0 { x.swap_bytes() } else { x };
+            if flip & 7 != 0 {
+                x.swap_bytes().reverse_bits()
+            } else {
+                x
             }
-        }
-        for side in 0..2 {
+        };
+        let set = [turned(view), turned(!view)];
+        let passed = std::array::from_fn(|side| {
             // Files a rival pawn guards, from its rank on towards where it came from.
-            let mut held = p.set[1 - side];
-            held |= held << 1 & !0x0101_0101_0101_0101 | held >> 1 & !0x8080_8080_8080_8080;
+            let mut held = beside(set[1 - side]);
             for by in [8, 16, 32] {
                 held |= if side == 0 { held >> by } else { held << by };
             }
-            let below = if side == 0 { held >> 8 } else { held << 8 };
-            p.passed[side] = p.set[side] & !below;
-            for sq in Squares(p.set[side]) {
-                p.all[p.n] = (side * 48) as u8 + sq.0 - 8;
-                p.n += 1;
-            }
-        }
-        p
+            set[side] & !if side == 0 { held >> 8 } else { held << 8 }
+        });
+        Pawns { set, passed }
     }
 
-    /// The rows on here and not in `other`.
+    /// The rows on here and not in `other`: only pairs with a pawn that is not there.
     fn unlike(&self, other: &Pawns, out: &mut impl FnMut(u32)) {
-        let all = &self.all[..self.n];
-        let bit = |set: &[u64; 2], p: u8| set[p as usize / 48] >> (p % 48 + 8) & 1 != 0;
-        for (i, &p) in all.iter().enumerate() {
-            let known = bit(&other.set, p);
-            for &q in &all[i + 1..] {
-                let x = PAWN_PAIRS[p as usize][q as usize];
-                if x != NONE && !(known && bit(&other.set, q)) {
-                    out((PAWNS + x as usize) as u32);
+        let table = &**PAWN_PAIRS;
+        let mut left = self.set;
+        for side in 0..2 {
+            for sq in Squares(self.set[side] & !other.set[side]) {
+                left[side] &= !sq.bb();
+                let p = side * 48 + sq.idx() - 8;
+                let near = beside(0x0101_0101_0101_0101 << sq.file());
+                for (s, pawns) in left.into_iter().enumerate() {
+                    for to in Squares(pawns & near & !sq.bb()) {
+                        let q = s * 48 + to.idx() - 8;
+                        out(PAWNS as u32 + table[p.min(q)][p.max(q)] as u32);
+                    }
                 }
             }
-            if bit(&self.passed, p) && !bit(&other.passed, p) {
-                out((PASSED + p as usize) as u32);
+            for sq in Squares(self.passed[side] & !other.passed[side]) {
+                out((PASSED + side * 48 + sq.idx() - 8) as u32);
             }
         }
     }

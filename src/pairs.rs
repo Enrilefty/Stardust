@@ -23,13 +23,14 @@ use std::sync::LazyLock;
 const PIECES: usize = 10;
 /// Reaches: 0 pawn up, 1 pawn down, 2 to 5 knight to queen, 6 to 9 the same to higher squares only.
 const REACHES: usize = 10;
-const NONE: u8 = u8::MAX;
+const NONE: u8 = REACHES as u8;
 
 struct Tables {
     base: [[u32; PIECES]; PIECES],
     reach: [[u8; PIECES]; PIECES],
-    offset: [[u32; 64]; REACHES],
-    squares: [[Bitboard; 64]; REACHES],
+    offset: [[u32; 64]; REACHES + 1],
+    /// The last, for pairs without a number, is empty.
+    squares: [[Bitboard; 64]; REACHES + 1],
     rows: usize,
 }
 
@@ -37,8 +38,8 @@ static TABLES: LazyLock<Tables> = LazyLock::new(|| {
     let mut t = Tables {
         base: [[0; PIECES]; PIECES],
         reach: [[NONE; PIECES]; PIECES],
-        offset: [[0; 64]; REACHES],
-        squares: [[0; 64]; REACHES],
+        offset: [[0; 64]; REACHES + 1],
+        squares: [[0; 64]; REACHES + 1],
         rows: 0,
     };
     let mut size = [0; REACHES];
@@ -91,17 +92,19 @@ pub fn rows() -> usize {
 /// Squares and pieces are already seen from the side: see the top of this file.
 #[inline]
 pub fn number(attacker: usize, from: usize, target: usize, to: usize) -> Option<u32> {
-    let t = &*TABLES;
-    let r = t.reach[attacker][target];
-    if r == NONE {
-        return None;
+    let (row, is) = TABLES.number(attacker, from, target, to);
+    is.then_some(row)
+}
+
+impl Tables {
+    /// The same without a branch: a number, and whether it counts.
+    #[inline(always)]
+    fn number(&self, attacker: usize, from: usize, target: usize, to: usize) -> (u32, bool) {
+        let r = self.reach[attacker][target] as usize;
+        let squares = self.squares[r][from];
+        let before = (squares & ((1 << to) - 1)).count_ones();
+        (self.base[attacker][target] + self.offset[r][from] + before, squares >> to & 1 != 0)
     }
-    let squares = t.squares[r as usize][from];
-    if squares >> to & 1 == 0 {
-        return None;
-    }
-    let before = (squares & ((1 << to) - 1)).count_ones();
-    Some(t.base[attacker][target] + t.offset[r as usize][from] + before)
 }
 
 /// Every attack input of a position, seen from `view`.
@@ -142,13 +145,6 @@ impl Pair {
         let piece = |(c, k): (Color, Kind)| (c.idx() * 5 + k.idx()) as u8;
         Pair { by: piece(by), from: from.0, on: piece(on), to: to.0 }
     }
-
-    /// The input this pair is for `view`, whose squares are turned by `flip`.
-    #[inline]
-    pub fn seen(self, view: Color, flip: u8) -> Option<u32> {
-        let side = |p: u8| if view == Color::White { p } else { (p + 5) % 10 } as usize;
-        number(side(self.by), (self.from ^ flip) as usize, side(self.on), (self.to ^ flip) as usize)
-    }
 }
 
 /// A list of pairs of fixed room.
@@ -156,6 +152,16 @@ impl Pair {
 pub struct Pairs {
     items: [Pair; 256],
     len: usize,
+}
+
+/// Room for the numbers of a list of pairs.
+#[derive(Clone)]
+pub struct Seen([u32; 256]);
+
+impl Default for Seen {
+    fn default() -> Self {
+        Seen([0; 256])
+    }
 }
 
 impl Default for Pairs {
@@ -173,8 +179,21 @@ impl Pairs {
     pub fn clear(&mut self) {
         self.len = 0;
     }
-    pub fn all(&self) -> &[Pair] {
-        &self.items[..self.len]
+    /// The inputs these pairs are for `view`, whose squares are turned by `flip`, each plus
+    /// `first`. Which pairs have a number is hard to foresee, so nothing here depends on it.
+    #[inline]
+    pub fn seen<'a>(&self, view: Color, flip: u8, first: u32, out: &'a mut Seen) -> &'a [u32] {
+        let t = &*TABLES;
+        let turn = if view == Color::White { 0 } else { 5 };
+        let side = |p: u8| (if p >= 5 { p - turn } else { p + turn }) as usize % PIECES;
+        let mut n = 0;
+        for p in &self.items[..self.len] {
+            let (from, to) = ((p.from ^ flip) as usize & 63, (p.to ^ flip) as usize & 63);
+            let (row, is) = t.number(side(p.by), from, side(p.on), to);
+            out.0[n & 255] = first + row;
+            n += is as usize;
+        }
+        &out.0[..n]
     }
 }
 
