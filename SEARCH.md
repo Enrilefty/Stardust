@@ -256,7 +256,22 @@ So the search is a large part of the gap, and Stockfish's does not need its own 
 
 Moves are skipped by the depth they would really get, reductions apply from the second move and to captures, and the move history also knows the pawn structure and older moves. With hand-set numbers it is level with the present search on v5: +65 =63 −64 (+2 ± 31, 25,000 positions a move; one side failed to answer in game 193, cause not found). 35 settings are now being tuned together by games (`kaggle/spsa.py` on that branch).
 
-Four more ideas on top of it, 400 games on v5 after 4.3 billion positions: +134 =143 −123, **+9.6 ± 21.6**, not proven. The ideas: a stored result that ends a node also teaches the move order; the score correction looks at the opponent's last two moves; quiescence stands on stored scores; and it stops at the first quiet answer to a check that holds. They and four others are now tested at once: in each pair of games one side has a random half switched on, the other side the rest.
+Four more ideas on top of it, 400 games on v5 after 4.3 billion positions: +134 =143 −123, **+9.6 ± 21.6**, not proven. The ideas: a stored result that ends a node also teaches the move order; the score correction looks at the opponent's last two moves; quiescence stands on stored scores; and it stops at the first quiet answer to a check that holds. They and four others were then tested at once: in each pair of games one side had a random half switched on, the other side the rest. After 1,032 games **none is proven** (25,000 positions a move, ± 13 each):
+
+| Idea | Elo |
+|---|---:|
+| Score correction from the opponent's last two moves | +7 |
+| All score corrections weighted 1.4 times | +7 |
+| Less reduction where the stored score is exact | +4 |
+| Quiescence stands on stored scores | +3 |
+| A stored result that ends a node teaches the move order | +1 |
+| Smaller margin for captures that win too little | +1 |
+| Quiescence stops at the first quiet answer to a check that holds | −11, dropped |
+| Passing the turn searched one ply less deep | −13, dropped |
+
+Two of the matches ended because an engine did not answer in time: once before any search, once during a game. The two games it could have been were replayed and finished normally, so the computer had probably stalled; not certain.
+
+Such small changes do not explain a gap of more than 100 Elo to Stockfish's search. Since 28 December, 22:00 IST, eight differences of structure are tested the same way on v5's 10 billion network: less reduction for positions once on the main line, passing only where a cutoff is expected, one ply more in check, skipping far above beta at four plies more, more proof for a stored result that was not expected, a narrower first window, a move history for each of the first four plies, and single good moves looked for from depth 5.
 
 **Speed.** Quiescence worked out v5's doubt value and dropped it, so 9% of evaluations were done twice. Kept now: the same searches (40 of 40), 3.6% fewer instructions on an M2 at 300,000 positions a search, but no gain on a PC (0.975 and 0.993 times the speed, within its noise). A store of past evaluations four times larger was 4% faster at 4 million positions on the M2 and slower in short searches; left as it is.
 
