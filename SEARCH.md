@@ -221,9 +221,21 @@ The last column is the same private build with its own network; the ordinary Sto
 
 The evaluations alone, without search, on the 946 positions not in check: Stockfish's predicts even our own 400,000-position search better than ours does (error 0.115 against 0.149 in expected score). In positions whose best move is quiet the distance is small (0.095 against 0.107); it is widest where something can be taken.
 
-### Skipped answers to threats (branch `search-lab-3`, under test)
+### Skipped answers to threats (in main since 28 December)
 
-With few plies left, quiet moves were skipped by count before anything had been found that holds the position, so an attacked queen was "lost" because no retreat was tried. In 211 of 1,000 positions the score at depth 2 was more than 150 centipawns off (Stockfish: 124), and the moves at depth 4 were no better than at depth 1. The remedy: skip only once a move scores within 50 centipawns of the evaluation, order retreats of attacked pieces first, and never report less than the evaluation because of skipped moves. Score error against our 400,000-position search, ×1000: 184 → 93 at 1,000 positions, 99 → 73 at 6,000, 66 → 57 at 25,000; depth 18 for ×0.89 ± 9% of the positions. The moves gain less: +4.5 ± 5.3 at 6,000, +2.1 ± 4.0 at 25,000, +0.1 ± 3.1 at 100,000 (our judge). A check on 8,000 positions decides.
+With few plies left, quiet moves were skipped by count before anything had been found that holds the position, so an attacked queen was "lost" because no retreat was tried. In 211 of 1,000 positions the score at depth 2 was more than 150 centipawns off (Stockfish: 124), and the moves at depth 4 were no better than at depth 1. The remedy: skip only once a move scores within 50 centipawns of the evaluation, order retreats of attacked pieces first, and never report less than the evaluation because of skipped moves. Score error against our 400,000-position search, ×1000: 184 → 93 at 1,000 positions, 99 → 73 at 6,000, 66 → 57 at 25,000; depth 18 for ×0.89 ± 9% of the positions. The moves gain less: +4.5 ± 5.3 at 6,000, +2.1 ± 4.0 at 25,000, +0.1 ± 3.1 at 100,000 (our judge).
+
+The check on 8,000 positions, 100,000 positions a move unless noted, gain in expected score per 1,000 moves:
+
+| Version | Against | Gain |
+|---|---|---|
+| All three remedies | main | +0.31 ± 0.87 |
+| Skip only once a move scores within 50 centipawns, nothing else | main | +0.71 ± 0.86 |
+| All three, within 1 centipawn | main | −0.22 ± 0.89 |
+| All three, both at 25,000 | main | **+2.01 ± 1.14** |
+| All three within 1 centipawn, both at 25,000 | main | +2.32 ± 1.13 |
+
+So it helps where positions are few and changes nothing measurable where they are many. Merged with all three remedies, as decided before the check.
 
 ## Speeding up the network update (28 December, no gain)
 
