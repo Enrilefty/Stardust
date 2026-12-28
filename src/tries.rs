@@ -8,6 +8,10 @@ pub struct Tries {
     pub esc: f32,
     /// 1: with quiet moves skipped, the result is not below the evaluation (nor above alpha).
     pub floor: f32,
+    /// The network's scores times this; 0 leaves them.
+    pub size: f32,
+    /// The network's expected errors times this; 0 leaves them.
+    pub unc: f32,
 }
 
 impl Tries {
@@ -20,6 +24,8 @@ impl Tries {
                 "hold" => &mut self.hold,
                 "esc" => &mut self.esc,
                 "floor" => &mut self.floor,
+                "size" => &mut self.size,
+                "unc" => &mut self.unc,
                 _ => return Err(format!("no such idea: {name}")),
             } = x;
         }

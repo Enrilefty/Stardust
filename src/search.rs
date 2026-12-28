@@ -757,7 +757,9 @@ impl Searcher {
                 e
             }
         };
-        Eval { score: self.adjust(board, ply, e.score), ..e }
+        let by = self.tries.unc;
+        let uncertainty = if by > 0.0 { (e.uncertainty as f32 * by) as i32 } else { e.uncertainty };
+        Eval { score: self.adjust(board, ply, e.score), uncertainty }
     }
 
     /// The score of `evaluate`, for quiescence, which has no use for the uncertainty.
@@ -781,6 +783,8 @@ impl Searcher {
     /// The network's score corrected for the fifty-move count and
     /// what the search has learned about similar positions.
     fn adjust(&self, board: &Board, ply: usize, score: i32) -> i32 {
+        let by = self.tries.size;
+        let score = if by > 0.0 { (score as f32 * by) as i32 } else { score };
         let score = score * (200 - board.halfmove.min(100) as i32) / 200;
         (score + self.correction_value(board, ply)).clamp(-MAX_EVAL, MAX_EVAL)
     }
