@@ -76,21 +76,24 @@ def load(paths, stream=False):
     return parts
 
 
+def squares_of(b):
+    """Records (long) as the piece on each square, which squares are empty, and the turn to the other side's view."""
+    squares = torch.zeros(len(b), dtype=torch.long, device=b.device)
+    for i in range(8):
+        squares |= b[:, i] << (8 * i)
+    bits = (squares.unsqueeze(1) >> torch.arange(64, device=b.device)) & 1  # [B, 64]
+    rank = (torch.cumsum(bits, 1) - 1).clamp(0, 31)
+    nibbles = torch.stack([b[:, 8:24] & 15, b[:, 8:24] >> 4], 2).reshape(-1, 32)
+    return nibbles.gather(1, rank), bits == 0, b[:, 24:25], bits, rank, nibbles
+
+
 def decode(rec, kings, rows):
     """Records (uint8, [B, 32]) to bucketed and plain feature indices for both
     sides, output bucket, score and result. `kings` is a tensor of the layout and
     `rows` the bucketed feature count, also the bucketed padding index."""
     b = rec.long()
-    squares = torch.zeros(len(b), dtype=torch.long, device=b.device)
-    for i in range(8):
-        squares |= b[:, i] << (8 * i)
+    piece, empty, flip, bits, rank, nibbles = squares_of(b)
     sq = torch.arange(64, device=b.device)
-    bits = (squares.unsqueeze(1) >> sq) & 1  # [B, 64]
-    rank = (torch.cumsum(bits, 1) - 1).clamp(0, 31)
-    nibbles = torch.stack([b[:, 8:24] & 15, b[:, 8:24] >> 4], 2).reshape(-1, 32)
-    piece = nibbles.gather(1, rank)  # piece on each square, if any
-    flip = b[:, 24:25]
-    empty = bits == 0
     # Each side's king square in its own view picks its bucket.
     own_king = ((piece == 5) & ~empty).float().argmax(1, keepdim=True)
     opp_king = ((piece == 11) & ~empty).float().argmax(1, keepdim=True) ^ flip
@@ -230,7 +233,7 @@ class Nova(torch.nn.Module):
     """L1 (factorised king buckets) -> pairwise product -> per-bucket deep head
     with a skip connection, two outputs: score and its expected error."""
 
-    def __init__(self, hidden, kings, l4=0, clash=0, blocks=0, levels=0, panels=1, pool=1, mid=-1):
+    def __init__(self, hidden, kings, l4=0, clash=0, blocks=0, levels=0, panels=1, pool=1, mid=-1, pairs=False):
         super().__init__()
         self.levels = levels  # first-layer weights are whole steps from -levels to levels (0: not limited)
         self.blocks = blocks  # layers in pairs that add to L3's values: clip(s + clip(U s + b) * (V s + c))
@@ -261,6 +264,12 @@ class Nova(torch.nn.Module):
         self.ft = torch.nn.Parameter(torch.zeros(self.rows + 1, hidden))
         self.factor = torch.nn.Parameter((torch.rand(FEATURES + 1, hidden) - 0.5) * 0.2)
         self.fb = torch.nn.Parameter((torch.rand(hidden) - 0.5) * 0.1 + 0.25)
+        if pairs:  # attack pairs (pairs.py): zero at first, so a network without them plays as before
+            if levels:
+                raise SystemExit("--pairs needs --levels 0")
+            from pairs import ROWS
+            self.pairs = torch.nn.Parameter(torch.zeros(ROWS, hidden))
+            self.layers += ("pairs", ROWS)
         if levels:
             if max(kings):
                 raise SystemExit("--levels needs --kings flat")
@@ -322,8 +331,10 @@ class Nova(torch.nn.Module):
             for t in (self.ft, self.factor, self.fb, self.w2, *((self.wu, self.wv) if self.blocks else ()),
                       *((self.wa, self.w3) if self.mid >= 0 else ()), *((self.mu, self.mv) if self.mid > 0 else ())):
                 t.clamp_(-LIMIT, LIMIT)
+            if hasattr(self, "pairs"):
+                self.pairs.clamp_(-127 / QA, 127 / QA)  # one byte in the engine
 
-    def forward(self, own_b, opp_b, own, opp, bucket):
+    def forward(self, own_b, opp_b, own, opp, bucket, attacks=(None, None)):
         half = self.h // 2
 
         if self.levels:
@@ -332,16 +343,18 @@ class Nova(torch.nn.Module):
             x = x.unflatten(1, (self.panels, -1))
             return x.split(half // self.panels, 2)
 
-        def side(idx_b, idx):
+        def side(idx_b, idx, attacks):
             if self.levels:
                 # With one king bucket there are 768 inputs: one matrix product is many times faster than adding rows.
                 on = torch.zeros(len(idx_b), self.rows + 1, device=idx_b.device).scatter_(1, idx_b, 1.0)
                 return slices((on[:, : self.rows] @ weights + bias).clamp(0, 1))
             x = (F.embedding_bag(idx_b, self.ft, mode="sum", padding_idx=self.rows)
-                 + F.embedding_bag(idx, self.factor, mode="sum", padding_idx=FEATURES) + self.fb).clamp(0, 1)
-            return slices(x)
+                 + F.embedding_bag(idx, self.factor, mode="sum", padding_idx=FEATURES) + self.fb)
+            if attacks is not None:
+                x = x + F.embedding_bag(attacks[0], self.pairs, attacks[1].to(attacks[0].dtype), mode="sum")
+            return slices(x.clamp(0, 1))
 
-        (a, b), (c, d) = side(own_b, own), side(opp_b, opp)
+        (a, b), (c, d) = side(own_b, own, attacks[0]), side(opp_b, opp, attacks[1])
         if self.clash == 0:
             act = torch.cat([a * b, c * d], 2)
         elif self.clash == 1:
@@ -926,7 +939,11 @@ def loss_of(net, rec, kings, train=False):
             w = gu.detach().clamp(0.01, 1)
             thought = thought * (w / w.mean())
         return thought.mean() if net.frozen else (per(gx, gu).mean() + thought.mean()) / 2
-    x, u = net(rec, own) if MENTOR else net(own_b, opp_b, own, opp, bucket)
+    if hasattr(net, "pairs"):
+        from pairs import attack_pairs
+        x, u = net(own_b, opp_b, own, opp, bucket, attack_pairs(*squares_of(rec.long())[:3]))
+    else:
+        x, u = net(rec, own) if MENTOR else net(own_b, opp_b, own, opp, bucket)
     order = 0
     if getattr(net, "moves", ""):
         cost = net.order_loss(rec)
@@ -953,6 +970,11 @@ def loss_of(net, rec, kings, train=False):
     return (per + U * (u - error) ** 2).mean() + order
 
 
+def net_pairs():
+    from pairs import ROWS
+    return ROWS
+
+
 def rounded(x, scale):
     """Rounds halves away from zero, as Rust does."""
     x = x.detach().double().cpu() * scale
@@ -962,9 +984,9 @@ def rounded(x, scale):
 def save(net, path):
     if isinstance(net, Tide) and net.neck and net.sees == "pawns" and not net.head:
         return save_tide(net, path)
-    if MENTOR or isinstance(net, Tide):  # no engine format: the plain weights
+    if MENTOR or isinstance(net, Tide) or hasattr(net, "pairs"):  # no engine format (yet, for pairs): the plain weights
         with open(path + ".tmp", "wb") as f:
-            torch.save({"dim": getattr(net, "dim", None), "kings": getattr(net, "kings", None), "layers": net.layers if isinstance(net, Tide) else None, "net": {k: v.cpu() for k, v in net.state_dict().items()}}, f)
+            torch.save({"dim": getattr(net, "dim", None), "kings": getattr(net, "kings", None), "layers": net.layers if isinstance(net, (Tide, Nova)) else None, "net": {k: v.cpu() for k, v in net.state_dict().items()}}, f)
         return os.replace(path + ".tmp", path)
     if isinstance(net, Doubletake):
         return save_doubletake(net, path)
@@ -1127,6 +1149,7 @@ def main():
     ap.add_argument("--panels", type=int, default=1, help="nova: slices of the first layer; each bank of 16 --l2 neurons reads only its own")
     ap.add_argument("--pool", type=int, default=1, choices=[1, 4], help="nova with --levels 1 or 3: neighbouring products added up into one input of the next layer")
     ap.add_argument("--blocks", type=int, default=0, help="nova: gated residual blocks after the second hidden layer, two layers each")
+    ap.add_argument("--pairs", action="store_true", help="nova: attack pairs as inputs, 54,236 of them (pairs.py)")
     ap.add_argument("--l4", type=int, default=0, help="nova: neurons in a third hidden layer (0: none)")
     ap.add_argument("--clash", type=int, default=0, choices=[0, 1, 2],
                     help="nova: products across the two sides (0: none, 1: added, 2: in place of half of those within a side)")
@@ -1272,7 +1295,7 @@ def main():
 
     layout = FLAT if args.kings == "flat" else NOVA_KINGS if NOVA else KING_LAYOUT
     kings = torch.tensor(layout, device=dev)
-    layers = (("nova", args.l4) if args.l4 else ("nova",)) + (("clash", args.clash) if args.clash else ()) + (("blocks", args.blocks) if args.blocks else ()) + (("levels", args.levels) if args.levels else ()) + (("panels", args.panels, "pool", args.pool) if args.panels > 1 or args.pool > 1 else ()) + (("mid", args.mid) if args.mid >= 0 else ()) if NOVA else tuple(int(x) for x in args.layers.split(",") if x)
+    layers = (("nova", args.l4) if args.l4 else ("nova",)) + (("clash", args.clash) if args.clash else ()) + (("blocks", args.blocks) if args.blocks else ()) + (("levels", args.levels) if args.levels else ()) + (("panels", args.panels, "pool", args.pool) if args.panels > 1 or args.pool > 1 else ()) + (("mid", args.mid) if args.mid >= 0 else ()) + (("pairs", net_pairs()) if args.pairs else ()) if NOVA else tuple(int(x) for x in args.layers.split(",") if x)
     double = args.arch == "doubletake"
     if MENTOR:
         if args.init:
@@ -1292,7 +1315,7 @@ def main():
                    "scales" in args.writes, args.sees).to(dev)
         layers = net.layers
     else:
-        net = (Nova(args.hidden, layout, args.l4, args.clash, args.blocks, args.levels, args.panels, args.pool, args.mid) if NOVA else Net(args.hidden, layout, layers)).to(dev)
+        net = (Nova(args.hidden, layout, args.l4, args.clash, args.blocks, args.levels, args.panels, args.pool, args.mid, args.pairs) if NOVA else Net(args.hidden, layout, layers)).to(dev)
     if args.init:
         (load_doubletake if double else load_nova if NOVA else load_network)(net, args.init)
     # A neuron of the next layer adds up all neurons it reads, so with more of them the same steps move it
