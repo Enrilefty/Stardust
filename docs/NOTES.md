@@ -33,7 +33,7 @@ Start here. This page says where Stardust stands, how it is built, what every tr
 | Our own estimate on CCRL's scale | Rating | From |
 |---|---:|---|
 | **v5 after 10 billion positions**, 2 min + 1 s | **3633** (3606 to 3659) | 104 games, ten rated engines: +19 =69 −16 |
-| **v5 at 20 billion, 2 min + 1 s** | **3637** (3609 to 3666) | 110 games, the same engines: +21 =70 −19 |
+| **v5 at 20 billion, 2 min + 1 s** | **3637** (3616 to 3656) | 240 games, the same engines: +44 =162 −34 |
 | v5 at 15.5 billion, in mid-training, 2 min + 1 s | 3612 (3591 to 3634) | 220 games, the same engines: +34 =147 −39. No gain over 10 billion in the games both played |
 | v5 after 5 billion positions, 2 min + 1 s | 3594 (3566 to 3620) | 104 games, ten rated engines: +11 =73 −20 |
 | v5 after 2.5 billion, 2 min + 1 s | 3570 (3533 to 3607) | 100 games, the same engines: +13 =61 −26 |

@@ -83,7 +83,7 @@ What the games show: v5 made 27.5 of 50 points as White and 16 of 50 as Black, a
 
 With 220 games the 15.5 billion copy stands at 3612 (3591 to 3634), and exactly level with 10 billion on the 120 games both played (60.5 points each).
 
-**20 billion against the ten rated engines**, CCRL Blitz's clock: +21 =70 -19 in 110 games, estimate **3637** (3609 to 3666). The 10 billion network made +19 =72 -19 in the same games, so this is one point more: too few games to show the +23 of the direct match. Median depth 29 against 25.
+**20 billion against the ten rated engines**, CCRL Blitz's clock: +44 =162 -34 in 240 games, estimate **3637** (3616 to 3656). In the first 110 games it made +21 =70 -19 and the 10 billion network +19 =72 -19: one point more, too few games to show the +23 of the direct match. Median depth 29 against 25.
 
 **What v5 still does not know.** Error of the score alone on 200,000 positions of each source (29 December, no error margins computed):
 
