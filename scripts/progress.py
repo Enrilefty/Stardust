@@ -16,6 +16,8 @@ say = lambda text: print(time.strftime("%H:%M", time.gmtime()), text, flush=True
 for d in ("equal", "clock"):
     os.makedirs(f"{folder}/{d}", exist_ok=True)
 for net in NETS:
+    if os.path.exists(f"{folder}/{net}-whole.nnue"):
+        continue
     for ending in ("nnue", "nnue.pt", "nnue.log"):
         subprocess.run(["cp", f"{WORK}/out/{net}.{ending}", f"{folder}/{net}.{ending}"], check=True)
     env = dict(os.environ, CUDA_VISIBLE_DEVICES="", OMP_NUM_THREADS="1")
@@ -45,7 +47,8 @@ def table():
     return "\n".join(lines) + "\n" + report(folder)
 
 
-jobs, lock = iter([(kind, net, i) for i in range(4) for kind in ("earlier", "search") for net in NETS]), threading.Lock()
+jobs, lock = iter([(kind, net, i) for i in range(4) for kind in ("earlier", "search") for net in NETS
+                   if not os.path.exists(f"{folder}/equal/{net}-{kind}-{i:03}.txt")]), threading.Lock()  # finished jobs are kept
 clock = ((n, "stockfish", f"{folder}/clock/{n}-stockfish-{i:03}", ["--tc", CLOCK, "--pairs", "1", "--seed", str(101 + i), "--book", "books/natural.txt"], True)
          for i in itertools.count() for n in NETS)
 

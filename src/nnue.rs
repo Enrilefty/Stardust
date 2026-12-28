@@ -1655,6 +1655,10 @@ mod quads {
     pub fn sums(prods: &[u8], w: &[i8]) -> [i32; L2] {
         use std::arch::x86_64::*;
         assert!(w.len() == prods.len() * L2 && prods.len() <= super::PANEL_MAX);
+        if std::arch::is_x86_feature_detected!("avxvnni") {
+            // SAFETY: the instruction was just found; the lengths were checked above.
+            return unsafe { dot_sums(prods, w) };
+        }
         let mut y = [0i32; L2];
         // SAFETY: the build has AVX2; each group's 64 weights lie inside `w`.
         unsafe {
@@ -1672,6 +1676,51 @@ mod quads {
             }
             for (k, a) in acc.into_iter().enumerate() {
                 _mm256_storeu_si256(y.as_mut_ptr().add(8 * k).cast(), a);
+            }
+        }
+        y
+    }
+
+    /// `sums` with the processor's dot product (Intel since 2021, AMD since Zen 5): one instruction for three.
+    ///
+    /// # Safety
+    /// The processor has AVX-VNNI, `w` holds 16 weights for every product, and there are whole groups of four.
+    #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+    #[inline]
+    unsafe fn dot_sums(prods: &[u8], w: &[i8]) -> [i32; L2] {
+        use std::arch::x86_64::*;
+        /// Adds group `at`'s products times weights to `sum`.
+        #[inline(always)]
+        unsafe fn dot(sum: &mut [__m256i; 2], prods: *const u8, w: *const i8, at: usize) {
+            // SAFETY: only reached from `dot_sums`, with a group inside both slices.
+            unsafe {
+                let x = _mm256_set1_epi32(prods.add(4 * at).cast::<i32>().read_unaligned());
+                for (k, sum) in sum.iter_mut().enumerate() {
+                    std::arch::asm!("{{vex}} vpdpbusd {0}, {1}, ymmword ptr [{2}]",
+                        inout(ymm_reg) *sum, in(ymm_reg) x, in(reg) w.add(4 * L2 * at + 32 * k),
+                        options(pure, readonly, nostack, preserves_flags));
+                }
+            }
+        }
+        let mut y = [0i32; L2];
+        let (groups, p, q) = (prods.len() / 4, prods.as_ptr(), w.as_ptr());
+        // SAFETY: as above; every group is below `groups`.
+        unsafe {
+            // Four sets of sums, so that no group waits for the one before.
+            let [mut a, mut b, mut c, mut d] = [[_mm256_setzero_si256(); 2]; 4];
+            for at in (0..groups / 4).map(|i| 4 * i) {
+                dot(&mut a, p, q, at);
+                dot(&mut b, p, q, at + 1);
+                dot(&mut c, p, q, at + 2);
+                dot(&mut d, p, q, at + 3);
+            }
+            for at in groups / 4 * 4..groups {
+                dot(&mut a, p, q, at);
+            }
+            for k in 0..2 {
+                let sum =
+                    _mm256_add_epi32(_mm256_add_epi32(a[k], b[k]), _mm256_add_epi32(c[k], d[k]));
+                _mm256_storeu_si256(y.as_mut_ptr().add(8 * k).cast(), sum);
             }
         }
         y
