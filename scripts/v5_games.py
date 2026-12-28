@@ -18,6 +18,8 @@ FOES = {"v3net": (ENGINE, "/workspace/cost/nets/stardust.nnue"), "v4": (ENGINE, 
         "v3": ("/workspace/v3src/target/release/stardust", None), "stockfish": ("/workspace/sf/src/stockfish", None)}
 # Other engines: every program in /workspace/foes is called by its file's name.
 FOES.update({os.path.basename(p): (p, None) for p in sorted(glob.glob("/workspace/foes/*")) if os.path.isfile(p)})
+# Other v5 networks in the same engine: RIVALS="v5-10b=/path/net.nnue ..."
+FOES.update({n: (ENGINE, p) for n, p in (r.split("=", 1) for r in os.environ.get("RIVALS", "").split())})
 KINDS = {"equal": (["--nodes", "30000"], "books/varied.txt"), "fast": (["--tc", "10+0.1"], "books/varied.txt"),
          "slow": (["--tc", "60+0.6"], "books/varied.txt"), "ccrl": (["--tc", "40/60"], "books/natural.txt"),
          "blitz": (["--tc", "120+1"], "books/natural.txt"),

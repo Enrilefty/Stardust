@@ -1323,6 +1323,7 @@ def main():
     ap.add_argument("--test", default="", help="a .bin file to measure the held-out loss on, instead of the first shard's start")
     ap.add_argument("--extra-share", type=float, default=0.25)
     ap.add_argument("--epoch-positions", type=int, default=100_000_000)
+    ap.add_argument("--warmup", type=float, default=0, help="share of the training in which the learning rate rises from almost nothing")
     ap.add_argument("--ema", type=float, default=0.9995,
                     help="decay of the weight average kept beside the weights (0: none)")
     ap.add_argument("--threads", type=int, default=0, help="CPU threads for PyTorch (0: its default)")
@@ -1555,7 +1556,8 @@ def main():
         return learned / args.positions if counted else used / budget
 
     def rate(done):
-        return 0.03 * args.lr + args.lr * (1 + math.cos(min(done, 1) * math.pi)) / 2
+        slow_start = min(1, (done + 1e-5) / args.warmup) if args.warmup else 1
+        return slow_start * (0.03 * args.lr + args.lr * (1 + math.cos(min(done, 1) * math.pi)) / 2)
 
     def save_all(epoch, loss, improved=False):
         # The network file always holds the best epoch so far; the checkpoint holds

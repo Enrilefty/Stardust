@@ -41,7 +41,7 @@ for n in $RUNS; do
   less=(); [ "$n" = plain ] && less=(--no-verdicts)
   OMP_NUM_THREADS=2 python3 -u kaggle/train_gpu.py --arch nova --kings squares --hidden 1024 --l2 32 --l3 32 --lr "$LR" --batch "$BATCH" \
     --watch "$SHARDS/*.bin" --test "$WORK/checks/test.bin" --positions "$POSITIONS" --keep-at "$KEEP_AT" --epoch-positions "$EPOCH" \
-    --patience 100000 "${extra[@]}" "${less[@]}" --out "$WORK/out/$n.nnue" >> "$WORK/out/$n.nnue.log" 2>&1 9>&- & pids+=($!)
+    --patience 100000 --warmup "${WARMUP:-0}" "${extra[@]}" "${less[@]}" --out "$WORK/out/$n.nnue" >> "$WORK/out/$n.nnue.log" 2>&1 9>&- & pids+=($!)
 done
 bad=0
 for p in "${pids[@]}"; do wait "$p" || bad=1; done
