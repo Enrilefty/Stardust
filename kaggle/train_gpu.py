@@ -55,6 +55,7 @@ FLAT = [0] * 32
 NOVA_KINGS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 13, 13] + [14, 14, 15, 15] * 4
 NOVA_BUCKETS, NOVA_L2, NOVA_L3 = 16, 16, 32
 BIG = False  # set by `big()`, for --kings squares: the network of NETWORK-5.md
+PIECE_SHIFT = 3  # a piece row's byte counts steps of 8/255 in the big network (scripts/byte_test.py); other rows 1/255
 CLASSES = 1  # rows for each king square, by the opponent's material
 
 
@@ -392,8 +393,7 @@ class Nova(torch.nn.Module):
                 t.clamp_(-LIMIT, LIMIT)
             if hasattr(self, "pairs"):
                 self.pairs.clamp_(-127 / QA, 127 / QA)  # one byte in the engine
-            if BIG:  # a piece's weight is a shared row in two bytes plus its own in one (scripts/byte_test.py)
-                self.ft.clamp_(-127 / QA, 127 / QA)
+            if BIG:  # the pieces' sums of two weights of at most LIMIT fit 127 steps of 8/255
                 self.rest.clamp_(-127 / QA, 127 / QA)
 
     def forward(self, own_b, opp_b, own, opp, bucket, attacks=(None, None)):
@@ -402,7 +402,9 @@ class Nova(torch.nn.Module):
         if self.levels:
             weights, bias = self.in_steps()
         if BIG:  # own and shared rows added once a step, not once a piece; both sides in one lookup
-            table = torch.cat([(self.ft[:-1].view(-1, FEATURES, self.h) + self.factor[:-1]).flatten(0, 1), self.rest])
+            pieces = (self.ft[:-1].view(-1, FEATURES, self.h) + self.factor[:-1]).flatten(0, 1)
+            step = (1 << PIECE_SHIFT) / QA  # learns with the steps the file has
+            table = torch.cat([pieces + (torch.round(pieces / step) * step - pieces).detach(), self.rest])
             first = RowSum.apply(table, *attacks, 2 * len(bucket)) + self.fb
         def slices(x):  # [position][panel][neuron], low and high half
             x = x.unflatten(1, (self.panels, -1))
@@ -505,16 +507,17 @@ def funnel_layers(net):
 
 
 def save_big(net, path):
-    """SDNNUE20: biases, shared piece rows (i16), all rows (i8, the pieces' added to their shared row), small layers."""
+    """SDNNUE20: biases (i16), all rows (i8, the pieces' in steps of 8/255, the others' of 1/255), small layers."""
     f32 = lambda t: t.detach().float().cpu().numpy().astype("<f4").tobytes()
-    rows = torch.cat([net.ft[:-1], net.rest]).detach()
+    pieces, rest = net.merged().detach(), net.rest.detach()
     if not net.verdicts:
         from pairs import PAWNS, PIECES, VERDICTS
-        assert not rows[VERDICTS:PAWNS].any()
-    parts = [b"SDNNUE20", struct.pack("<II", net.h, len(rows)), bytes([net.w2.shape[1], NOVA_L3, NOVA_BUCKETS, 0]),
-             rounded(net.fb.clamp(-LIMIT, LIMIT), QA).astype("<i2").tobytes(),
-             rounded(net.factor[:-1].clamp(-LIMIT, LIMIT), QA).astype("<i2").tobytes(),
-             *(rounded(r, QA).astype("<i1").tobytes() for r in rows.split(8192)),
+        assert not rest[VERDICTS - PIECES : PAWNS - PIECES].any()
+    fits = 127.4 * (1 << PIECE_SHIFT) / QA
+    assert pieces.abs().max() <= fits, "a piece weight does not fit its byte"
+    byte = lambda t, scale: (rounded(r, scale).astype("<i1").tobytes() for r in t.split(8192))
+    parts = [b"SDNNUE20", struct.pack("<II", net.h, len(pieces) + len(rest)), bytes([net.w2.shape[1], NOVA_L3, NOVA_BUCKETS, PIECE_SHIFT]),
+             rounded(net.fb.clamp(-LIMIT, LIMIT), QA).astype("<i2").tobytes(), *byte(pieces, QA / (1 << PIECE_SHIFT)), *byte(rest, QA),
              rounded(banked(net.w2.detach()).clamp(-LIMIT, LIMIT), QB).astype("<i1").tobytes(), *map(f32, head_floats(net))]
     with open(path + ".tmp", "wb") as f:
         f.writelines(parts)
@@ -524,8 +527,9 @@ def save_big(net, path):
 def load_big(net, path):
     """The network of an SDNNUE20 file, rounded as it is there."""
     data = np.memmap(path, dtype=np.uint8, mode="r")
-    h, n = net.h, len(net.ft) - 1 + len(net.rest)
-    if bytes(data[:20]) != b"SDNNUE20" + struct.pack("<II", h, n) + bytes([net.w2.shape[1], NOVA_L3, NOVA_BUCKETS, 0]):
+    h, pieces = net.h, len(net.ft) - 1
+    head = b"SDNNUE20" + struct.pack("<II", h, pieces + len(net.rest)) + bytes([net.w2.shape[1], NOVA_L3, NOVA_BUCKETS, PIECE_SHIFT])
+    if bytes(data[:20]) != head:
         raise SystemExit(f"{path} is another kind of network")
     at = 20
 
@@ -538,13 +542,23 @@ def load_big(net, path):
 
     with torch.no_grad():
         net.fb[:] = take("<i2", (h,), QA)
-        net.factor[:-1] = take("<i2", (FEATURES, h), QA)
-        rows = take("<i1", (n, h), QA)
-        net.ft[:-1], net.rest[:] = rows[: len(net.ft) - 1], rows[len(net.ft) - 1 :]
+        net.factor.zero_()
+        net.ft[:-1] = take("<i1", (pieces, h), QA / (1 << PIECE_SHIFT))
+        net.rest[:] = take("<i1", tuple(net.rest.shape), QA)
         net.w2[:] = take("<i1", (NOVA_BUCKETS, net.w2.shape[1] // 16, net.products, 16), QB).permute(0, 1, 3, 2).flatten(1, 2)
         for t in head_floats(net):
             t[:] = take("<f4", tuple(t.shape)).to(t.device)
     assert at == len(data), "the file has another length"
+
+
+def crowded(net):
+    """How much of each table of the big network sits at the limit of its byte, and its largest weight, for the log."""
+    from pairs import MATERIAL, PASSED, PAWNS, PIECES, VERDICTS
+    ends = dict(attacks=(0, VERDICTS), verdicts=(VERDICTS, PAWNS), pawns=(PAWNS, PASSED), passed=(PASSED, MATERIAL), material=(MATERIAL, None))
+    tables = {k: net.rest[max(a - PIECES, 0) : b and b - PIECES] for k, (a, b) in ends.items()}
+    parts = [f"pieces {(net.merged().abs() > 126.5 * (1 << PIECE_SHIFT) / QA).float().mean():.3%}"]
+    parts += [f"{k} {(t.abs() > 126.5 / QA).float().mean():.3%}" for k, t in tables.items()]
+    return "at the limit of a byte: " + ", ".join(parts)
 
 
 def save_nova(net, path):
@@ -1627,6 +1641,9 @@ def main():
               + (", best so far" if improved else f", no better for {stale}"), flush=True)
         if NOVA:
             print(f"  share of L2 inputs in use: {net.busy:.3f}; hidden neurons awake: {net.awake[0]:.0%} and {net.awake[1]:.0%}", flush=True)
+            if BIG:
+                with torch.no_grad():
+                    print("  " + crowded(net), flush=True)
             if woken:
                 print(f"  {woken} times a silent neuron was woken", flush=True)
         if getattr(net, "moves", ""):
