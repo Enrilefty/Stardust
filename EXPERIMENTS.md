@@ -206,16 +206,25 @@ The same networks seven hours later, 200 games a line at 30,000 positions a move
 | 1,024 → 32 → 32 | +38 ± 37 | −87 ± 34 | −98 ± 25 |
 | 704 → 16 → 32 | +21 ± 37 | −109 ± 40 | −92 ± 30 |
 
-All three together gained about +28 ± 21 on their earlier selves. Then 40 moves a minute against Stockfish 19 at full strength, with main's newest search (b9a39e0), the new thinking time (`clock-2`) and AVX2, on slow cores of an i5-14600KF beside the training, 98 finished games, none lost on time:
+All three together gained about +28 ± 21 on their earlier selves. Then 40 moves a minute against Stockfish 19 at full strength, with main's newest search (b9a39e0), the new thinking time (`clock-2`) and AVX2, on slow cores of an i5-14600KF beside the training, 126 finished games from 21 openings, none lost on time:
 
 | Network | Won, drawn, lost | Depth | Seconds a move | Positions a second | against Stockfish's speed |
 |---|---|---:|---:|---:|---:|
-| 1,024 → 16 → 32 | 0 11 23 | 28.2 | 1.45 | 612,000 | 0.95x |
-| 1,024 → 32 → 32 | 0 5 27 | 24.9 | 1.44 | 483,000 | 0.75x |
-| 704 → 16 → 32 | 0 9 23 | 27.8 | 1.43 | 720,000 | 1.12x |
-| Stockfish 19 | 73 25 0 | 27.7 | 1.57 | 645,000 | 1.0x |
+| 1,024 → 16 → 32 | 1 13 28 | 27.9 | 1.44 | 608,000 | 0.95x |
+| 1,024 → 32 → 32 | 0 10 32 | 25.8 | 1.44 | 487,000 | 0.76x |
+| 704 → 16 → 32 | 0 11 31 | 27.9 | 1.43 | 730,000 | 1.14x |
+| Stockfish 19 | 91 34 1 | 27.8 | 1.56 | 639,000 | 1.0x |
 
-- **13% of the points, with openings that all differ.** The 22% at 3.4 hours was helped by the lopsided opening, so the two numbers do not show a step back; they show no gain either.
+- **14% of the points, against 22% at 3.4 hours: mostly the openings.** Sorted by what Stockfish expects for our side at the start (1,000,000 positions):
+
+  | Start for version 4 | 3.4 hours: won, drawn, lost | 10.4 hours: won, drawn, lost |
+  |---|---|---|
+  | good (65% or more) | 2 4 0 | 1 9 5 |
+  | level | 0 12 22 (18%) | 0 25 71 (13%) |
+  | bad (35% or less) | 0 0 6 | 0 0 15 |
+
+  Every win so far began from a good start. From level openings 18% and 13% differ by less than their margins, and the older games were slower ones from three openings.
+- **Depth is not comparable between the engines.** Where the game was open, version 4 reached depth 23 to 25 with 560,000 to 800,000 positions, Stockfish depth 21 with 530,000; but Stockfish's longest lines went 36 plies deep, ours 32 to 34. Both ran at about 430,000 to 640,000 positions a second there: these are the processor's slow cores.
 - **On the processor's slow cores the speed lead over Stockfish is gone.** On a fast core of the same machine, in a short check during the training, the three were 1.5, 1.25 and 1.6 times as fast as Stockfish.
 - Stockfish spends more on its first five moves (1.80 s against 1.40) and up to 14 s on one move; version 4 never more than 6.4 s.
 - Games: [records/v4/hour-10-against-stockfish.pgn](records/v4/hour-10-against-stockfish.pgn); depth, positions, time and score of every move: `records/v4/hour-10-moves.tsv.gz`.
@@ -223,6 +232,21 @@ All three together gained about +28 ± 21 on their earlier selves. Then 40 moves
 ### Thinking time: +10.7 ± 8.5
 
 Longer when the best move keeps changing, the score falls or other moves are hard to refute; shorter in decided games (branch `clock-2`). Against the old rules, same network and search, 40 moves a minute, 1,042 games: +143 =788 −111, none lost on time. The match was ended early for the test above, not because of its score. Not merged: it has to be repeated on another machine and at 60 s + 0.6 s.
+
+### The hidden layers on Intel and AMD
+
+With the processor's dot product (AVX-VNNI, one instruction for three; found when the engine starts to think) the same moves come faster. New against old speed, processor time, six runs each in turns, on a machine busy with training (95% margins):
+
+| Network | Slow core | Two fast cores |
+|---|---:|---:|
+| 1,024 → 16 → 32 | 1.15 ± 0.02 | 1.04 ± 0.01, 1.04 ± 0.07 |
+| 1,024 → 32 → 32 | 1.24 ± 0.03 | 1.05 ± 0.02, 1.03 ± 0.03 |
+
+A first version was 5% slower on fast cores, because its sums were kept in memory instead of registers. Branch `x86-speed`. The games after 12 hours use it.
+
+### A level opening book
+
+`books/natural.txt` was checked with Stockfish 19 (200,000 positions an opening): 713 of 1,000 lie between −40 and +60 centipawns for White, 63 are above +100 and 12 below −100. [books/level.txt](books/level.txt) holds the 713, from all 50 openings. Matches play each opening with both colours, so earlier results between two versions of our engine stay fair.
 
 ## 7. Everything before version 4
 
