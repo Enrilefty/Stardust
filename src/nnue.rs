@@ -16,8 +16,8 @@
 //! [8][2][2H], i32 output biases [8][2]. Older files without the king buckets
 //! load as one bucket.
 use crate::board::Board;
-use crate::pairs::Pairs;
 use crate::eval::{Eval, MAX_EVAL};
+use crate::pairs::Pairs;
 use crate::types::*;
 
 pub const MAGIC: &[u8; 8] = b"SDNNUE03";
