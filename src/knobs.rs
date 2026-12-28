@@ -1,7 +1,8 @@
 //! Settings of the search's newer rules, all in one place so that they can be tuned together.
 //!
-//! Read once from the variable `KNOBS` ("name=value,name=value"); names left out keep their value.
-use std::sync::LazyLock;
+//! Changed with the option `Knobs` or the variable `KNOBS`: "name=value;name=value". Names left out
+//! keep their value.
+use std::sync::atomic::{AtomicPtr, Ordering::*};
 
 macro_rules! knobs {
     ($($(#[$doc:meta])* $name:ident = $value:expr;)*) => {
@@ -36,18 +37,30 @@ knobs! {
     /// Quiet moves with a history below this times the depth are skipped.
     hist_ply = 3500.0;
     hist_reach = 5.0;
-    /// Quiet moves may lose this much times the square of their depth.
+    /// Quiet moves may lose this much times the square of their depth, captures this times theirs.
     see_quiet = 18.0;
+    see_cap = 139.0;
+    /// How many quiet moves are tried: the share of the older count.
+    count = 0.4;
     /// Captures: below alpha at no depth, per ply, and the share of capture history.
     cap = 1.0;
     cap_base = 120.0;
     cap_ply = 110.0;
     cap_hist = 0.01;
     cap_reach = 6.0;
-    /// Reductions: from the second move on, and captures too.
+    /// Reductions, in plies: from the second move on, and captures too.
     early = 1.0;
     cap_red = 0.7;
     red_add = 0.0;
+    red_mul = 1.0;
+    red_cut = 0.0;
+    red_hist = 0.0;
+    red_doubt = 0.0;
+    /// Less where the table holds an exact score, more where the replies keep refuting.
+    red_exact = 0.0;
+    red_kids = 0.0;
+    /// Less where search and network have disagreed about such positions, per 100 points.
+    red_wrong = 0.0;
     /// A reduced move that beats alpha by much is searched a ply deeper, barely a ply less.
     more = 40.0;
     less = 6.0;
@@ -58,14 +71,44 @@ knobs! {
     surprise = 0.3;
     /// The move before is rewarded when nothing here beats alpha.
     prior = 0.5;
+    /// Far above beta: the margin's share of the older one, its share of doubt, how deep.
+    far = 0.6;
+    far_reach = 0.0;
+    /// How much of a score above beta is kept when the position is not searched.
+    keep = 1.0;
+    /// Null move: more plies less, and points above beta for one more.
+    null_add = 0.0;
+    null_step = 120.0;
+    /// Singular moves: margin and what makes two plies.
+    single = 1.0;
+    twice = 17.0;
+    /// Late history learns this much faster.
+    learn = 1.0;
 }
 
-pub static KNOBS: LazyLock<Knobs> = LazyLock::new(|| {
-    let mut k = Knobs::new();
-    for pair in std::env::var("KNOBS").unwrap_or_default().split(',').filter(|p| !p.is_empty()) {
-        let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
-        let known = value.parse().is_ok_and(|v| k.set(name, v));
-        assert!(known, "KNOBS: {pair}? One of {:?}", Knobs::NAMES);
+/// The settings in use. Replaced ones are never freed: they are few, and searches may read them.
+static NOW: AtomicPtr<Knobs> = AtomicPtr::new(std::ptr::null_mut());
+
+pub fn knobs() -> &'static Knobs {
+    let now = NOW.load(Relaxed);
+    if now.is_null() {
+        let first = std::env::var("KNOBS").unwrap_or_default();
+        set(&first).expect("the variable KNOBS");
+        return knobs();
     }
-    k
-});
+    // SAFETY: only `set` stores here, always a leaked, never changed value.
+    unsafe { &*now }
+}
+
+/// Takes the built-in settings with these changes: "name=value;name=value".
+pub fn set(changes: &str) -> Result<(), String> {
+    let mut k = Knobs::new();
+    for pair in changes.split([',', ';']).map(str::trim).filter(|p| !p.is_empty()) {
+        let (name, value) = pair.split_once(['=', ':']).unwrap_or((pair, ""));
+        if !value.parse().is_ok_and(|v: f32| v.is_finite() && k.set(name, v)) {
+            return Err(format!("{pair}? The names are {}", Knobs::NAMES.join(" ")));
+        }
+    }
+    NOW.store(Box::into_raw(Box::new(k)), Release);
+    Ok(())
+}

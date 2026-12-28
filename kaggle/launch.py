@@ -28,6 +28,7 @@
     python3 kaggle/launch.py speed NAME [net=KERNEL] [depth=N,N] REF[=FILE]...  # how fast versions search on Kaggle's processor (CPU)
     python3 kaggle/launch.py moves NAME SPEC   # versions compared by the moves they pick, judged by a deep search (CPU; kaggle/moves.py)
     python3 kaggle/launch.py movetune NAME PARAMS [REF COUNT NODES JUDGE SEED]  # tune settings by picked moves (CPU; kaggle/movetune.py)
+    python3 kaggle/launch.py spsa NAME REF DATASET FILE SEED...  # tune the settings of src/knobs.rs together by games (CPU; kaggle/spsa.py)
     python3 kaggle/launch.py losses REF KERNEL [KERNEL...]  # why games against Stockfish were lost, move by move (CPU)
     python3 kaggle/launch.py status              # what is running
 
@@ -266,6 +267,22 @@ elif what == "movetune":
     push(f"stardust-movetune-{name}", f"stardust-movetune-{name}",
          {"cells": [{"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": "".join(run)}],
           "metadata": notebook("tune.ipynb", {})["metadata"], "nbformat": 4, "nbformat_minor": 4}, gpu=False)
+elif what == "spsa":
+    # spsa NAME REF DATASET FILE SEED... : the settings of src/knobs.rs tuned together by games at equal positions (kaggle/spsa.py).
+    # The network is FILE of our private DATASET; the parameters are kaggle/v5.params. One notebook a seed; average them.
+    name, ref, dataset, file = sys.argv[2:6]
+    code, params = (open(os.path.join(HERE, f)).read() for f in ("spsa.py", "v5.params"))
+    for seed in sys.argv[6:]:
+        run = [f"open('/tmp/spsa.py', 'w').write({code!r})\n", f"open('/tmp/params.txt', 'w').write({params!r})\n",
+               "!curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -q\n",
+               f"!git clone -q https://github.com/farilyaz/Stardust /tmp/sd && cd /tmp/sd && git checkout -q {ref}"
+               " && RUSTFLAGS='-C target-cpu=native' ~/.cargo/bin/cargo build --release -q --bin stardust\n",
+               f"!cp $(find /kaggle/input -name {file} | head -1) /tmp/net.nnue && ls -la /tmp/net.nnue && nproc\n",
+               f"!cd /tmp/sd && python3 -u /tmp/spsa.py target/release/stardust /tmp/net.nnue /tmp/params.txt 11 {seed} /kaggle/working/tuned-{seed}.txt 2>&1\n"]
+        push(f"stardust-spsa-{name}-{seed}", f"stardust-spsa-{name}-{seed}",
+             {"cells": [{"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": "".join(run)}],
+              "metadata": notebook("tune.ipynb", {})["metadata"], "nbformat": 4, "nbformat_minor": 4},
+             gpu=False, sources=[f"{USER}/{dataset}"])
 elif what == "tune":
     # tune [KERNEL]: tune for the network in that notebook's output (nova-1024.nnue or v3-1024.nnue,
     # e.g. stardust-v3-train-2)

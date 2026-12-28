@@ -119,6 +119,7 @@ pub fn run() {
                 ));
                 say("option name WorthPruneDepth type spin default 4 min 0 max 64");
                 say("option name PruningFile type string default <empty>");
+                say("option name Knobs type string default <empty>");
                 say("option name Careful type check default false");
                 say("option name SyzygyPath type string default <empty>");
                 say("option name Clear Hash type button");
@@ -201,6 +202,7 @@ impl Uci {
                 Ok(())
             }
             "evalfile" => Network::load(value).map(|n| s.evaluator = Evaluator::Nnue(Arc::new(n))),
+            "knobs" => crate::knobs::set(if unset { "" } else { value }),
             "careful" => value
                 .parse()
                 .map(|on| s.careful = on)
