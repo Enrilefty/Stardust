@@ -133,4 +133,4 @@ Endgame tables are read through [Fathom](https://github.com/jdart1/Fathom) (MIT)
 
 ## Acknowledgements
 
-The networks are trained on [public data from the Leela Chess Zero project](https://lczero.org/blog/2021/06/the-importance-of-open-data/), available under the Open Database License (ODbL 1.0). Thank you for sharing it. Stockfish's evaluations are never used for training.
+The networks are trained on [public data from the Leela Chess Zero project](https://lczero.org/blog/2021/06/the-importance-of-open-data/), available under the Open Database License (ODbL 1.0). Much of it was rescored with newer Leela networks and published by [xushawn](https://huggingface.co/xushawn) under the same license. Thank you both for sharing it. Stockfish's evaluations are never used for training.
