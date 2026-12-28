@@ -112,6 +112,193 @@ fn sign(board: &Board, c: Color) -> usize {
     n(Kind::Knight, 2) + 3 * n(Kind::Bishop, 2) + 9 * n(Kind::Rook, 2) + 27 * n(Kind::Queen, 1)
 }
 
+/// The set of small layers for the side to move.
+pub fn stack(board: &Board) -> usize {
+    let queen = |c| (board.bb(c, Kind::Queen) != 0) as usize;
+    crate::nnue::bucket(board) + 8 * queen(board.stm) + 16 * queen(!board.stm)
+}
+
+#[inline]
+fn flip(board: &Board, view: Color) -> u8 {
+    (if view == Color::White { 0 } else { 56 }) ^ if mirrored(board, view) { 7 } else { 0 }
+}
+
+/// What a move changes, before it is seen from a side.
+#[derive(Clone, Default)]
+pub struct Change {
+    gone: pairs::Pairs,
+    come: pairs::Pairs,
+    /// The boards `judged` belongs to, by their hash.
+    keys: [u64; 2],
+    judged: [[[Bitboard; 2]; 2]; 2],
+    pawns: bool,
+    material: bool,
+    none: bool,
+}
+
+impl Change {
+    pub fn between(&mut self, old: &Board, new: &Board) {
+        let same = |k| Color::ALL.into_iter().all(|c| old.bb(c, k) == new.bb(c, k));
+        self.none = Kind::ALL.into_iter().all(same);
+        if self.none {
+            return;
+        }
+        self.gone.clear();
+        self.come.clear();
+        pairs::changes(old, new, &mut self.gone, &mut self.come);
+        // The position before is usually the one after of the last update.
+        let known = self.keys.iter().position(|&k| k == old.hash && k != 0);
+        let was = known.map_or_else(|| verdicts(old), |i| self.judged[i]);
+        self.judged = [was, verdicts(new)];
+        self.keys = [old.hash, new.hash];
+        self.pawns = !same(Kind::Pawn);
+        self.material = Color::ALL.into_iter().any(|c| {
+            Kind::ALL.into_iter().any(|k| old.bb(c, k).count_ones() != new.bb(c, k).count_ones())
+        });
+    }
+
+    /// The rows that go and come for `view`. False if the board is mirrored now and was not, or
+    /// the other way round: then every row is another one.
+    pub fn rows(
+        &self,
+        old: &Board,
+        new: &Board,
+        view: Color,
+        mut gone: impl FnMut(u32),
+        mut come: impl FnMut(u32),
+    ) -> bool {
+        if self.none {
+            return true;
+        }
+        let f = flip(old, view);
+        if f != flip(new, view) {
+            return false;
+        }
+        for p in self.gone.all() {
+            p.seen(view, f).into_iter().for_each(|x| gone(PAIRS as u32 + x));
+        }
+        for p in self.come.all() {
+            p.seen(view, f).into_iter().for_each(|x| come(PAIRS as u32 + x));
+        }
+        let (a, b) = (block(old, view), block(new, view));
+        let [was, is] = &self.judged;
+        for c in Color::ALL {
+            for k in Kind::ALL {
+                let (x, y) = (old.bb(c, k), new.bb(c, k));
+                let (x, y) = if a == b { (x & !y, y & !x) } else { (x, y) };
+                for sq in Squares(x) {
+                    gone(piece(a, view, c, k, sq.0 ^ f));
+                }
+                for sq in Squares(y) {
+                    come(piece(b, view, c, k, sq.0 ^ f));
+                }
+            }
+            for v in 0..2 {
+                let (x, y) = (was[c.idx()][v], is[c.idx()][v]);
+                for (squares, board, out) in [
+                    (x & !y, old, &mut gone as &mut dyn FnMut(u32)),
+                    (y & !x, new, &mut come as &mut dyn FnMut(u32)),
+                ] {
+                    for sq in Squares(squares) {
+                        if let Some((_, k)) = board.piece_at(sq) {
+                            out(verdict(v, view, c, k, sq.0 ^ f));
+                        }
+                    }
+                }
+            }
+        }
+        if self.pawns {
+            let (x, y) = (Pawns::of(old, view), Pawns::of(new, view));
+            x.unlike(&y, &mut gone);
+            y.unlike(&x, &mut come);
+        }
+        if self.material {
+            material(old, view, &mut gone);
+            material(new, view, &mut come);
+        }
+        true
+    }
+}
+
+fn block(board: &Board, view: Color) -> usize {
+    (king_slot(board, view) * 4 + class(board, view)) * 11
+}
+
+#[inline]
+fn piece(block: usize, view: Color, c: Color, k: Kind, seen: u8) -> u32 {
+    let plane = if k == Kind::King { 5 } else { (c != view) as usize * 6 + k.idx() };
+    ((block + plane) * 64 + seen as usize) as u32
+}
+
+#[inline]
+fn verdict(v: usize, view: Color, c: Color, k: Kind, seen: u8) -> u32 {
+    (VERDICTS + ((v * 2 + (c != view) as usize) * 5 + k.idx()) * 64 + seen as usize) as u32
+}
+
+/// A side's view of all pawns: their numbers, rising, and which of them are passed.
+struct Pawns {
+    all: [u8; 16],
+    n: usize,
+    set: [u64; 2],
+    passed: [u64; 2],
+}
+
+impl Pawns {
+    fn of(board: &Board, view: Color) -> Self {
+        let f = flip(board, view);
+        let mut p = Pawns { all: [0; 16], n: 0, set: [0; 2], passed: [0; 2] };
+        for (side, c) in [view, !view].into_iter().enumerate() {
+            for sq in Squares(board.bb(c, Kind::Pawn)) {
+                p.set[side] |= 1 << (sq.0 ^ f);
+            }
+        }
+        for side in 0..2 {
+            // Files a rival pawn guards, from its rank on towards where it came from.
+            let mut held = p.set[1 - side];
+            held |= held << 1 & !0x0101_0101_0101_0101 | held >> 1 & !0x8080_8080_8080_8080;
+            for by in [8, 16, 32] {
+                held |= if side == 0 { held >> by } else { held << by };
+            }
+            let below = if side == 0 { held >> 8 } else { held << 8 };
+            p.passed[side] = p.set[side] & !below;
+            for sq in Squares(p.set[side]) {
+                p.all[p.n] = (side * 48) as u8 + sq.0 - 8;
+                p.n += 1;
+            }
+        }
+        p
+    }
+
+    /// The rows on here and not in `other`.
+    fn unlike(&self, other: &Pawns, out: &mut impl FnMut(u32)) {
+        let all = &self.all[..self.n];
+        let bit = |set: &[u64; 2], p: u8| set[p as usize / 48] >> (p % 48 + 8) & 1 != 0;
+        for (i, &p) in all.iter().enumerate() {
+            let known = bit(&other.set, p);
+            for &q in &all[i + 1..] {
+                let x = PAWN_PAIRS[p as usize][q as usize];
+                if x != NONE && !(known && bit(&other.set, q)) {
+                    out((PAWNS + x as usize) as u32);
+                }
+            }
+            if bit(&self.passed, p) && !bit(&other.passed, p) {
+                out((PASSED + p as usize) as u32);
+            }
+        }
+    }
+}
+
+fn material(board: &Board, view: Color, out: &mut impl FnMut(u32)) {
+    let mut add = |x: usize| out(x as u32);
+    add(MATERIAL + sign(board, view) * 54 + sign(board, !view));
+    let count = |c| board.bb(c, Kind::Pawn).count_ones() as usize;
+    add(MATERIAL + 2_916 + count(view) * 9 + count(!view));
+    let [a, b] = Color::ALL.map(|c| board.bb(c, Kind::Bishop));
+    if a.count_ones() == 1 && b.count_ones() == 1 && (a & DARK == 0) != (b & DARK == 0) {
+        add(MATERIAL + 2_997);
+    }
+}
+
 /// Every row that is on for `view`, table by table.
 pub fn list(board: &Board, view: Color, out: &mut Vec<u32>) {
     let flip =
@@ -247,6 +434,43 @@ mod tests {
         assert_eq!(v, [[0, Square(3).bb()], [0, Square(59).bb()]]);
         let v = of("3r2k1/8/8/8/8/8/8/3RK3 w - - 0 1");
         assert_eq!(v, [[0, Square(3).bb()], [Square(59).bb(), 0]]);
+    }
+
+    #[test]
+    fn changes_lead_from_one_list_to_the_next() {
+        let (mut seed, mut change) = (7u64, Change::default());
+        let (mut rows, mut want) = (Vec::new(), Vec::new());
+        for _ in 0..60 {
+            let mut board = Board::startpos();
+            for _ in 0..200 {
+                let moves = board.legal_moves();
+                if moves.is_empty() {
+                    break;
+                }
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                let old = board;
+                board.make_move(moves[seed as usize % moves.len()]);
+                change.between(&old, &board);
+                for view in Color::ALL {
+                    list(&old, view, &mut rows);
+                    let (mut gone, mut come) = (Vec::new(), Vec::new());
+                    if !change.rows(&old, &board, view, |x| gone.push(x), |x| come.push(x)) {
+                        continue;
+                    }
+                    for x in gone {
+                        let at = rows.iter().position(|&r| r == x).expect("it was on");
+                        rows.swap_remove(at);
+                    }
+                    rows.extend(come);
+                    list(&board, view, &mut want);
+                    rows.sort_unstable();
+                    want.sort_unstable();
+                    assert_eq!(rows, want, "{}", board.fen());
+                }
+            }
+        }
     }
 
     #[test]

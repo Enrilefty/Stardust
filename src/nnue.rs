@@ -17,7 +17,6 @@
 //! load as one bucket.
 use crate::board::Board;
 use crate::eval::{Eval, MAX_EVAL};
-use crate::pairs::Pairs;
 use crate::types::*;
 
 pub const MAGIC: &[u8; 8] = b"SDNNUE03";
@@ -161,10 +160,9 @@ pub struct Network {
     /// networks. `steps` then holds shifts: a value is the count shifted left, in 127ths, so the
     /// first layer multiplies nothing but its products.
     pub pool: usize,
-    /// One-byte weights of the attack pairs (`pairs.rs`), a row for each; empty without them.
-    /// They reach the first `attack_width` neurons.
-    pub attacks: Aligned,
-    pub attack_width: usize,
+    /// One-byte weights of the v5 network, a row for each input of `inputs.rs`, in place of
+    /// `feature_weights`; empty in every other network.
+    pub big: Aligned,
 }
 
 /// A number the first layer keeps its running sums in.
@@ -215,6 +213,12 @@ impl Lane for i8 {
 fn packed(bytes: &[u8]) -> Vec<i16> {
     bytes.as_chunks::<2>().0.iter().map(|b| i16::from_ne_bytes(*b)).collect()
 }
+
+/// The v5 network: all inputs of `inputs.rs`, one byte a weight.
+pub const BIG_MAGIC: &[u8; 8] = b"SDNNUE20";
+const BIG_STACKS: usize = 32;
+/// Neurons a block of its rows is added up in.
+const TILE: usize = 128;
 
 /// Which clipped values the pairwise products multiply. Every side has a low and a high half.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -558,7 +562,7 @@ impl Head {
         third: [Vec<f32>; 2],
         [w4, b4]: [Vec<f32>; 2],
     ) -> Self {
-        let l2 = b2.len() / NOVA_BUCKETS;
+        let l2 = b2.len() / (b4.len() / 2);
         let w3t = transposed(&w3, L3, 2 * l2);
         let [w5, b5] = third;
         Head {
@@ -585,7 +589,7 @@ pub fn nova_bucket(board: &Board) -> usize {
     bucket(board) + 8 * (queens != 0) as usize
 }
 
-/// Attack rows by number.
+/// Rows by number.
 #[derive(Clone)]
 struct Rows([u32; 256], usize);
 
@@ -596,13 +600,10 @@ impl Default for Rows {
 }
 
 impl Rows {
-    fn of(&mut self, pairs: &Pairs, view: Color, mirror: bool) {
-        let flip = if view == Color::White { 0 } else { 56 } ^ if mirror { 7 } else { 0 };
-        self.1 = 0;
-        for f in pairs.all().iter().filter_map(|p| p.seen(view, flip)) {
-            self.0[self.1] = f;
-            self.1 += 1;
-        }
+    #[inline]
+    fn push(&mut self, row: u32) {
+        self.0[self.1] = row;
+        self.1 += 1;
     }
     fn all(&self) -> &[u32] {
         &self.0[..self.1]
@@ -622,14 +623,13 @@ pub struct RefreshCache {
     /// The network the entries belong to.
     owner: usize,
     entries: Vec<(Aligned, [[u64; 6]; 2])>,
-    /// Lists for the attack pairs, kept here so that no update has to blank them.
+    /// What the last update of a v5 network changed, kept so that no update has to blank it.
     lists: Box<Lists>,
 }
 
 #[derive(Clone, Default)]
 struct Lists {
-    gone: Pairs,
-    come: Pairs,
+    change: crate::inputs::Change,
     adds: Rows,
     subs: Rows,
 }
@@ -663,6 +663,19 @@ pub fn bucket(board: &Board) -> usize {
 
 impl Network {
     pub fn to_bytes(&self) -> Vec<u8> {
+        if let (false, Some(head)) = (self.big.is_empty(), &self.head) {
+            let mut out = BIG_MAGIC.to_vec();
+            out.extend((self.hidden as u32).to_le_bytes());
+            out.extend((crate::inputs::ROWS as u32).to_le_bytes());
+            out.extend([head.l2 as u8, L3 as u8, BIG_STACKS as u8, 0]);
+            out.extend(self.feature_biases.iter().flat_map(|w| w.to_le_bytes()));
+            out.extend(<i8 as Lane>::of(&self.big).iter().map(|&w| w as u8));
+            out.extend(head.w2.iter().map(|&w| w as u8));
+            for part in [&head.b2, &head.w3, &head.b3, &head.w4, &head.b4] {
+                out.extend(part.iter().flat_map(|w| w.to_le_bytes()));
+            }
+            return out;
+        }
         if let Some(head) = &self.head {
             let clash = self.clash != Clash::None;
             let counts = !self.steps.is_empty();
@@ -731,6 +744,9 @@ impl Network {
     }
 
     pub fn from_bytes(data: &[u8]) -> Result<Self, String> {
+        if data.starts_with(BIG_MAGIC) {
+            return Self::from_big_bytes(data);
+        }
         if data.len() >= 8
             && [NOVA_MAGIC, CLASH_MAGIC, DEEP_MAGIC, COUNT_MAGIC, FUNNEL_MAGIC, WIDE_FUNNEL_MAGIC]
                 .contains(&data[..8].try_into().unwrap())
@@ -791,13 +807,69 @@ impl Network {
             steps: Vec::new(),
             panels: 1,
             pool: 1,
-            attacks: Aligned::default(),
-            attack_width: 0,
+            big: Aligned::default(),
         })
     }
 
     /// A Nova file with another magic, then the slow network: u32 slow, u32 neck, u32 gate (0 or
     /// 1), u32 scale (0 or 1), u32 length of the Nova part, and its numbers in `Tide`'s order.
+    /// `SDNNUE20`: u32 neurons, u32 rows, a byte each for the first small layer, the second and
+    /// the stacks, a zero; i16 biases; i8 rows as numbered in `inputs.rs`, scale QA; then the small
+    /// layers as in `SDNNUE10`.
+    fn from_big_bytes(data: &[u8]) -> Result<Self, String> {
+        if data.len() < 20 {
+            return Err("network file has the wrong length".into());
+        }
+        let hidden = u32::from_le_bytes(data[8..12].try_into().unwrap()) as usize;
+        let rows = u32::from_le_bytes(data[12..16].try_into().unwrap()) as usize;
+        let (l2, nb) = (data[16] as usize, BIG_STACKS);
+        if rows != crate::inputs::ROWS || data[17..20] != [L3 as u8, nb as u8, 0] {
+            return Err("made for other inputs or layers".into());
+        }
+        if hidden == 0 || hidden > NOVA_MAX || !hidden.is_multiple_of(TILE) {
+            return Err("unsupported hidden size".into());
+        }
+        if l2 == 0 || l2 > MAX_L2 || !l2.is_multiple_of(L2) {
+            return Err("unsupported first small layer".into());
+        }
+        let shapes = [nb * l2, nb * L3 * 2 * l2, nb * L3, nb * 2 * (L3 + 2 * l2), nb * 2];
+        let sizes = [2 * hidden, rows * hidden, nb * hidden * l2];
+        let whole = sizes.iter().sum::<usize>() + 4 * shapes.iter().sum::<usize>();
+        if data.len() != 20 + whole {
+            return Err("network file has the wrong length".into());
+        }
+        let mut rest = &data[20..];
+        let mut take = |n: usize| {
+            let (part, more) = rest.split_at(n);
+            rest = more;
+            part
+        };
+        let biases = take(sizes[0]).as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b));
+        let feature_biases = biases.collect();
+        let big = packed(take(sizes[1])).into();
+        let w2 = take(sizes[2]).iter().map(|&b| b as i8).collect();
+        let [b2, w3, b3, w4, b4] = shapes.map(|n| -> Vec<f32> {
+            take(4 * n).as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect()
+        });
+        let head = Head::new(w2, [b2, w3, b3], [Vec::new(), Vec::new()], [w4, b4]);
+        Ok(Network {
+            hidden,
+            kings: FLAT,
+            feature_weights: Aligned::default(),
+            feature_biases,
+            output_weights: Aligned::default(),
+            output_bytes: Vec::new(),
+            output_biases: Vec::new(),
+            head: Some(Box::new(head)),
+            tide: None,
+            clash: Clash::None,
+            steps: Vec::new(),
+            panels: 1,
+            pool: 1,
+            big,
+        })
+    }
+
     fn from_tide_bytes(data: &[u8]) -> Result<Self, String> {
         let wrong = || "network file has the wrong length".to_string();
         let u32s: Vec<usize> = data
@@ -979,20 +1051,12 @@ impl Network {
             steps,
             panels,
             pool,
-            attacks: Aligned::default(),
-            attack_width: 0,
+            big: Aligned::default(),
         })
     }
 
     pub fn load(path: &str) -> Result<Self, String> {
-        let mut net = Self::from_bytes(&std::fs::read(path).map_err(|e| format!("{path}: {e}"))?)?;
-        // Prototype: rows of zeros cost what trained ones would and change no score.
-        if let Some(w) = std::env::var("ATTACK_ZEROS").ok().and_then(|w| w.parse().ok()) {
-            net.attack_width = w;
-            net.attacks = vec![1i16; crate::pairs::rows() * w / 2].into();
-            net.attacks.fill(0);
-        }
-        Ok(net)
+        Self::from_bytes(&std::fs::read(path).map_err(|e| format!("{path}: {e}"))?)
     }
 
     #[inline(always)]
@@ -1027,20 +1091,19 @@ impl Network {
     }
 
     #[inline(always)]
-    fn attack_row(&self, f: u32) -> &[i8] {
-        &<i8 as Lane>::of(&self.attacks)[f as usize * self.attack_width..][..self.attack_width]
+    fn big_row(&self, f: u32) -> &[i8] {
+        &<i8 as Lane>::of(&self.big)[f as usize * self.hidden..][..self.hidden]
     }
 
-    /// Adds and takes away attack rows. A row that goes is taken from one that comes while both
+    /// Adds and takes away rows of the v5 network. A row that goes is taken from one that comes while both
     /// are bytes, which costs one instruction, and a block of neurons stays in registers until
     /// every row has been through it.
-    fn join_attacks(&self, acc: &mut [i16], adds: &[u32], subs: &[u32]) {
-        const TILE: usize = 128;
-        let (acc, _) = acc[..self.attack_width].as_chunks_mut::<TILE>();
+    fn join(&self, acc: &mut [i16], adds: &[u32], subs: &[u32]) {
+        let (acc, _) = acc[..self.hidden].as_chunks_mut::<TILE>();
         let both = adds.len().min(subs.len());
         for (t, acc) in acc.iter_mut().enumerate() {
             let tile = |f: u32| -> &[i8; TILE] {
-                self.attack_row(f)[t * TILE..].first_chunk().expect("rows are whole tiles")
+                self.big_row(f)[t * TILE..].first_chunk().expect("rows are whole tiles")
             };
             let mut sums = *acc;
             for (&a, &s) in adds.iter().zip(subs) {
@@ -1065,12 +1128,34 @@ impl Network {
         }
     }
 
-    /// The attack rows of a whole position on top of its pieces.
-    fn add_all_attacks(&self, board: &Board, view: Color, acc: &mut [i16]) {
-        let (mut pairs, mut rows) = (Pairs::default(), Rows::default());
-        crate::pairs::every(board, &mut pairs);
-        rows.of(&pairs, view, mirrored(board, view));
-        self.join_attacks(acc, rows.all(), &[]);
+    fn refresh_big(&self, board: &Board, view: Color, acc: &mut [i16]) {
+        let mut rows = Vec::with_capacity(128);
+        crate::inputs::list(board, view, &mut rows);
+        acc.copy_from_slice(&self.feature_biases);
+        self.join(acc, &rows, &[]);
+    }
+
+    fn update_big(
+        &self,
+        prev: &Accumulator,
+        old: &Board,
+        new: &Board,
+        next: &mut Accumulator,
+        cache: &mut RefreshCache,
+    ) {
+        let h = self.hidden;
+        let Lists { change, adds, subs } = &mut *cache.lists;
+        change.between(old, new);
+        for view in Color::ALL {
+            (adds.1, subs.1) = (0, 0);
+            let to = &mut next.0[view.idx() * h..][..h];
+            if change.rows(old, new, view, |x| subs.push(x), |x| adds.push(x)) {
+                to.copy_from_slice(&prev.0[view.idx() * h..][..h]);
+                self.join(to, adds.all(), subs.all());
+            } else {
+                self.refresh_big(new, view, to);
+            }
+        }
     }
 
     /// Adds the first `A` rows and subtracts the first `S` in one pass; returns both counts.
@@ -1156,13 +1241,12 @@ impl Network {
     pub fn refresh(&self, board: &Board) -> Accumulator {
         let mut acc = Aligned::zeros(2 * self.stride());
         for (view, half) in Color::ALL.into_iter().zip(acc.chunks_exact_mut(self.stride())) {
-            if self.steps.is_empty() {
+            if !self.big.is_empty() {
+                self.refresh_big(board, view, half);
+            } else if self.steps.is_empty() {
                 self.refresh_view::<i16>(board, view, half);
             } else {
                 self.refresh_view::<i8>(board, view, half);
-            }
-            if self.attack_width > 0 {
-                self.add_all_attacks(board, view, half);
             }
         }
         Accumulator(acc)
@@ -1197,6 +1281,9 @@ impl Network {
         if next.0.len() != 2 * stride {
             next.0 = Aligned::zeros(2 * stride);
         }
+        if !self.big.is_empty() {
+            return self.update_big(prev, old, new, next, cache);
+        }
         // A move changes at most four piece squares; null moves change none.
         let mut added = [(Color::White, Kind::Pawn, Square(0)); 4];
         let mut removed = added;
@@ -1218,12 +1305,6 @@ impl Network {
                 }
             }
         }
-        if self.attack_width > 0 {
-            let Lists { gone, come, .. } = &mut *cache.lists;
-            gone.clear();
-            come.clear();
-            crate::pairs::changes(old, new, gone, come);
-        }
         for view in Color::ALL {
             let from = &prev.0[view.idx() * stride..][..stride];
             let to = &mut next.0[view.idx() * stride..][..stride];
@@ -1231,9 +1312,6 @@ impl Network {
             // A king move into another bucket or half of the board changes every feature.
             if mirror != mirrored(old, view) || base != self.base(old, view) {
                 self.refresh_cached::<T>(new, view, to, cache);
-                if self.attack_width > 0 {
-                    self.add_all_attacks(new, view, to);
-                }
                 continue;
             }
             let (from, to) = (&T::of(from)[..h], &mut T::of_mut(to)[..h]);
@@ -1262,13 +1340,6 @@ impl Network {
                         to.iter_mut().zip(row(p)).for_each(|(x, w)| *x = x.minus(*w));
                     }
                 }
-            }
-            if self.attack_width > 0 {
-                let Lists { gone, come, adds, subs } = &mut *cache.lists;
-                adds.of(come, view, mirror);
-                subs.of(gone, view, mirror);
-                let to = &mut next.0[view.idx() * stride..][..stride];
-                self.join_attacks(to, adds.all(), subs.all());
             }
         }
     }
@@ -1372,7 +1443,8 @@ impl Network {
         board: &Board,
         tide: Option<Settings>,
     ) -> Eval {
-        let (h, b) = (self.hidden / self.panels, nova_bucket(board));
+        let h = self.hidden / self.panels;
+        let b = if self.big.is_empty() { nova_bucket(board) } else { crate::inputs::stack(board) };
         let half = h / 2;
         // Where the products within a side end and those across begin, in a half.
         let own = if self.clash == Clash::Half { half / 2 } else { half };
@@ -2003,8 +2075,7 @@ pub(crate) mod tests {
             (0..n).map(|_| rng.below(2 * m) as i16 - m as i16).collect()
         };
         let mut net = Network {
-            attacks: Aligned::default(),
-            attack_width: 0,
+            big: Aligned::default(),
             hidden: 16,
             kings: KING_LAYOUT,
             feature_weights: v(FEATURES * king_buckets(&KING_LAYOUT) * 16, 40).into(),
@@ -2023,17 +2094,40 @@ pub(crate) mod tests {
         net
     }
 
-    #[test]
-    fn attack_rows_follow_every_move() {
+    /// Its small layers are those of a random Nova network, given twice.
+    fn random_big() -> Network {
         let mut rng = Rng(31);
-        let mut net = random_net();
-        net.attack_width = net.hidden;
-        let bytes: Vec<i8> =
-            (0..crate::pairs::rows() * net.hidden).map(|_| rng.below(7) as i8 - 3).collect();
-        net.attacks = packed(&bytes.iter().map(|&b| b as u8).collect::<Vec<_>>()).into();
+        let h = TILE;
+        let bytes: Vec<u8> =
+            (0..crate::inputs::ROWS * h).map(|_| (rng.below(41) as i8 - 20) as u8).collect();
+        let mut net = random_clash(0, Clash::None, h);
+        let old = net.head.take().unwrap();
+        let twice = |v: &[f32]| [v, v].concat();
+        let parts = [&old.b2, &old.w3, &old.b3, &old.w4, &old.b4].map(|v| twice(v));
+        let [b2, w3, b3, w4, b4] = parts;
+        let w2 = [&old.w2[..], &old.w2[..]].concat();
+        let none = [Vec::new(), Vec::new()];
+        net.head = Some(Box::new(Head::new(w2, [b2, w3, b3], none, [w4, b4])));
+        Network {
+            big: packed(&bytes).into(),
+            feature_weights: Aligned::default(),
+            kings: FLAT,
+            ..net
+        }
+    }
+
+    #[test]
+    fn big_files_round_trip_and_evaluate() {
+        check_nova_file(random_big());
+    }
+
+    #[test]
+    fn big_rows_follow_every_move() {
+        let (mut rng, net) = (Rng(33), random_big());
+        let mut cache = RefreshCache::default();
         for _ in 0..40 {
             let mut board = Board::startpos();
-            let (mut acc, mut cache) = (net.refresh(&board), RefreshCache::default());
+            let mut acc = net.refresh(&board);
             for _ in 0..200 {
                 let moves = board.legal_moves();
                 if moves.is_empty() {
@@ -2150,8 +2244,7 @@ pub(crate) mod tests {
             steps: Vec::new(),
             panels: 1,
             pool: 1,
-            attacks: Aligned::default(),
-            attack_width: 0,
+            big: Aligned::default(),
         }
     }
 

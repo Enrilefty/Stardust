@@ -330,8 +330,7 @@ impl FloatNet {
                 .map(|i| (self.w[i] * (QA * QB) as f32).round() as i32)
                 .collect(),
             head: None,
-            attacks: Default::default(),
-            attack_width: 0,
+            big: Default::default(),
             tide: None,
             clash: Default::default(),
             steps: Vec::new(),
