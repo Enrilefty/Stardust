@@ -26,6 +26,7 @@ As of 28 December 2026, 01:52 IST. Training costs are from RunPod's own balance,
 | 2026-12-25 | RunPod | Deposit for one RTX 4090 for about 20 hours: Basic, Doubletake and Mentor trained on the same data, Basic for longer | $10.00; about $9.20 of it used | $10.00 paid in; $9.07 used | Three rented machines had cards that could not compute (CUDA error 999) and were deleted within two minutes each; the fourth works, rented 25 December 21:52 IST |
 | 2026-12-27 | RunPod | Deposit; first use: the test of networks with three-bit weights, 10,240 and 4,096 neurons (plan below) | up to $10.00 of it for the test | $25.00 paid in; $1.39 used for the test | **Did not give a stronger engine.** The 10,240-neuron network lost to v3's at equal positions (−71 ± 39 Elo) and has 0.3 times Stockfish's speed. Its long training, planned at $3, and those of the two others were cancelled. It did show what training was missing ([EXPERIMENTS.md](EXPERIMENTS.md)) |
 | 2026-12-27 | RunPod | From the same deposit: three compact networks (plan below) | up to $9.00 | $0.98 by 28 December, 01:52 IST | Training until about midnight on 28 December. First games against v3's network that morning |
+| 2026-12-28 | RunPod | From the same $9.00, on the same machine: the first training of the v5 network, to 10 billion positions (plan below). The three compact networks are paused for it after about 14 hours, about $4.90 | what is left of the $9.00, about $4.10 | not known yet | Decided by the author on 28 December |
 
 Transfer and exchange fees get their own rows. Money left on an account is not spent, but cannot come back from RunPod (its deposits are not refundable), so it is noted under the payment.
 
@@ -58,6 +59,15 @@ The same RTX 4090 at $0.34 an hour, about $0.36 with its disk. $9 in all, $3 for
 On 2.4 billion Leela positions, with a tenth of the training from inside searches, which gave +44 ± 26 Elo in a small test. The script ends all work at $9, leaves 45 minutes to copy the results and stops the machine; RunPod stops it in any case at 01:30 IST on 29 December.
 
 **Success** is winning games against v3's network at 60 s + 0.6 s, while staying at least as fast as Stockfish. A lower error alone is not success.
+
+## Plan for the first v5 training
+
+The author decided on 28 December to pause the three compact networks and to train the newest design at once, to 10 billion positions ([its design](https://github.com/farilyaz/Stardust/blob/attack-pairs/NETWORK-5.md): 150,210 inputs, about 152 MB). It uses the same machine, the same limit of $9 in all and the same automatic stop, so nothing more is paid. The checkpoints of the compact networks are kept, so that they can go on later.
+
+- The full network goes first. A twin without the exchange verdicts follows only if the money left allows it.
+- Copies are kept at 2.5, 5 and 10 billion positions, to see how strength grows with training.
+- Tested before the start, on the same card: a tiny training, its file read by the engine, and the engine's scores against the trainer's on 1,000 positions (0.24 centipawns apart on average, which is rounding).
+- A loss against v3's network at 10 billion positions would not end the plan. How fast it improves between the copies decides.
 
 ## Plan for the 10,240-neuron test (ended early)
 
