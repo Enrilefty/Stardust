@@ -1,0 +1,24 @@
+name: Bug report
+description: The engine crashes, plays an illegal move, loses on time or behaves wrongly
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: What did you expect, and what did Stardust do instead?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: How can we repeat it?
+      description: The position (FEN) or game (PGN), the time control, and the UCI commands or GUI you used.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Version
+      description: The name Stardust shows after `uci`, or the file you downloaded.
+  - type: input
+    attributes:
+      label: Computer
+      description: Operating system and processor, for example Windows 11, Ryzen 5 5600.

@@ -46,7 +46,7 @@ LIMIT = 1.98  # keeps quantised weights inside their integer ranges
 # mirroring onto files a to d). Must match KING_LAYOUT in src/nnue.rs.
 KING_LAYOUT = [0, 1, 2, 3, 4, 4, 5, 5, 6, 6, 6, 6] + [7] * 20
 FLAT = [0] * 32
-# Nova (format SDNNUE05, ARCHITECTURE.md): 16 king buckets, pairwise product,
+# Nova (format SDNNUE05, docs/archive/ARCHITECTURE.md): 16 king buckets, pairwise product,
 # 16 output buckets (8 by piece count x queens on the board), deep head.
 # Must match NOVA_KINGS in src/nnue.rs.
 NOVA_KINGS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 13, 13] + [14, 14, 15, 15] * 4
@@ -440,7 +440,7 @@ def main():
     ap.add_argument("--stream", action="store_true",
                     help="read data from disk in shuffled chunks instead of loading it all")
     ap.add_argument("--arch", choices=["v3", "nova"], default="v3",
-                    help="nova: the SDNNUE05 network of ARCHITECTURE.md")
+                    help="nova: the SDNNUE05 network of docs/archive/ARCHITECTURE.md")
     ap.add_argument("--init", default="", help="network to start from, e.g. nets/stardust.nnue")
     ap.add_argument("--watch", default="",
                     help="a glob of .bin shards that grows while training (converters adding to it); "

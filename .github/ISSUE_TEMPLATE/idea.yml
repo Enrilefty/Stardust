@@ -1,0 +1,13 @@
+name: Idea
+description: Suggest an improvement to the engine, the training or the website
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: The idea
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Why should it help?
+      description: A test result, another engine's experience or a game that shows the problem.

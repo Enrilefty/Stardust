@@ -1,8 +1,14 @@
 # Changes
 
-What changed in the engine, newest first. Elo is from matches at 60 s + 0.6 s against the version before, with 95% margins; a match that stops at a pass overstates its gain somewhat. "Same moves" means the search is identical and only faster. Ideas that were tried and dropped, with their results, are in [AGENTS.md](AGENTS.md); money is in [SPENDING.md](SPENDING.md).
+What changed in the engine, newest first. Elo is from matches at 60 s + 0.6 s against the version before, with 95% margins; a match that stops at a pass overstates its gain somewhat. "Same moves" means the search is identical and only faster. Ideas that were tried and dropped, with their results, are in [docs/HISTORY.md](docs/HISTORY.md); money is in [SPENDING.md](docs/SPENDING.md).
 
 ## After 2.0.0
+
+### 2026-12-29
+
+- **Licence: the GNU GPL, version 3, instead of MIT.** Versions up to 2.0.0 stay under MIT. The engine plays the same.
+- Stardust also goes by **Starbreaker**, its name for the CCRL lists.
+- The repository is tidier: notes in `docs/`, scripts in `tools/`, one paper instead of two. The archived 512-neuron network is gone from `main`; it is in the tag `v2.0.0`.
 
 ### 2026-12-28
 

@@ -1,0 +1,8 @@
+# What GitHub counts as the project's own code, and what it shows in diffs.
+fathom/** linguist-vendored
+*.ipynb linguist-documentation
+docs/** linguist-documentation
+assets/** linguist-documentation
+*.nnue binary
+*.worth binary
+*.wasm binary

@@ -6,7 +6,7 @@
 //! The output layer is chosen by the number of pieces left. Output 0 is the
 //! score, output 1 the expected absolute error.
 //!
-//! Nova networks (`SDNNUE05`, ARCHITECTURE.md) share the first layer and its
+//! Nova networks (`SDNNUE05`, docs/archive/ARCHITECTURE.md) share the first layer and its
 //! incremental updates, then take a pairwise product and a deep head per
 //! output bucket instead of the single output layer.
 //!

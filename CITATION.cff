@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use Stardust in your work, please cite it as below."
+type: software
+title: Stardust
+abstract: "A UCI chess engine written in Rust, with its own neural network evaluation. Also known as Starbreaker."
+authors:
+  - name: "The Stardust developers (see AUTHORS file)"
+repository-code: "https://github.com/farilyaz/Stardust"
+url: "https://stardustchess.online"
+license: GPL-3.0-only
+version: 2.0.0
+date-released: 2026-12-26
+keywords:
+  - chess
+  - chess-engine
+  - nnue
+  - rust

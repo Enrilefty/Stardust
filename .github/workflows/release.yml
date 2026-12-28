@@ -54,7 +54,7 @@ jobs:
             cargo build --release --locked
             target/release/$BIN${{ matrix.exe }} bench | tail -1
             # Stardust itself is built again, laid out for what a search really does.
-            JOBS=4 sh scripts/pgo.sh
+            JOBS=4 sh tools/pgo.sh
             cp "target/pgo/release/$BIN${{ matrix.exe }}" "target/release/$BIN${{ matrix.exe }}"
           fi
         env:
@@ -83,7 +83,7 @@ jobs:
           mkdir -p out "$d"
           cp "target/release/$BIN${{ matrix.exe }}" "out/$d${{ matrix.exe }}"
           cp "target/release/$BIN${{ matrix.exe }}" "target/release/$BIN2${{ matrix.exe }}" "$d/"
-          sed "s/VERSION/$v/g" dist/README.txt > "$d/README.txt"
+          sed "s/VERSION/$v/g" packaging/release/README.txt > "$d/README.txt"
           cp LICENSE "$d/LICENSE.txt"
           if [ -n "${{ matrix.exe }}" ]; then
             7z a -tzip -bd "out/$d.zip" "$d" > /dev/null
@@ -117,14 +117,14 @@ jobs:
               case "$f" in *.zip|*.tar.gz) ;; *) cp "$f" "$d/" ;; esac
             done
             chmod +x "$d"/*
-            sed "s/VERSION/$v/g" src/dist/README.txt > "$d/README.txt"
+            sed "s/VERSION/$v/g" src/packaging/release/README.txt > "$d/README.txt"
             cp src/LICENSE "$d/LICENSE.txt"
             zip -qr "out/$d.zip" "$d"
           done
       - name: Checksums
         run: cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS
       - run: cp src/install.sh out/install.sh
-      # The notes are written beforehand in dist/notes/<tag>.md: they carry the credit for the training data.
-      - run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "Stardust $GITHUB_REF_NAME" --notes-file "src/dist/notes/$GITHUB_REF_NAME.md"
+      # The notes are written beforehand in packaging/release/notes/<tag>.md: they carry the credit for the training data.
+      - run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "Stardust $GITHUB_REF_NAME" --notes-file "src/packaging/release/notes/$GITHUB_REF_NAME.md"
         env:
           GH_TOKEN: ${{ github.token }}
