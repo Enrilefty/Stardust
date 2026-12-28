@@ -201,6 +201,7 @@ impl Uci {
                 Ok(())
             }
             "evalfile" => Network::load(value).map(|n| s.evaluator = Evaluator::Nnue(Arc::new(n))),
+            "try" => s.tries.apply(value),
             "careful" => value
                 .parse()
                 .map(|on| s.careful = on)
