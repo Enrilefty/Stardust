@@ -109,7 +109,7 @@ Every test up to 27 December 2026, with its branch, commit and games. Later resu
 
 The state of each line of work as written up to 27 December 2026. Work since then is on v5 only ([NOTES.md](NOTES.md)).
 
-The issue tracker on GitHub lists open work with what "done" means. The main threads:
+The issue tracker on GitHub lists open work with what "done" means; the issues named below were closed on 29 December 2026. The main threads:
 
 - **Move pruner (StarWanderer): concluded, no new rounds.** For reference only: it was trained in rounds on Kaggle (`launch.py harvest`, `launch.py worth-round N`, move labels and `WorthMode=6`; rounds up to 7 used mode 5, the model on top of the rules); each round's `results.txt` has the depth check and the 60+0.6 results against the last champion and against no model. Locally, test a `.worth` with `stardust depth-check --worth model.worth --mode 6` first, then games at 60+0.6 with `WorthMode=6` against plain Stardust. Build it in only after it wins. Its first layer is cached by position hash; the pure inference cost is about 20% in endgames and close to nothing in middlegames.
 - **Evaluator (Nova):** round 2 continues round 1 on all six Leela months, 1 in 4 (about 3B positions). Next: retune the 41 search settings for Nova, check its uncertainty output's calibration, then threat inputs (ARCHITECTURE.md phase 3). `stardust nnue-loss` does not read Nova files yet.

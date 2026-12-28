@@ -98,6 +98,9 @@ On 28 December at 23:38 IST: **$80.00 paid in, $24.20 spent, $55.80 left at RunP
 
 ### 29 December 2026
 - The repository was tidied: notes moved to `docs/`, older ones to `docs/archive/`, scripts to `tools/`, match records to `docs/records/`. The two paper drafts became one paper, up to version 5. New README, issue forms and citation file.
+- StarWanderer's code and network were removed; Stardust plays the same moves. Its story is in [MOVE-PRUNER.md](archive/MOVE-PRUNER.md).
+- The issue list was renewed: 20 old issues closed with their reasons, 11 new ones about v5 and CCRL.
+- Releases will include a static ARM build for Android and Alpine.
 - Decided by the author: the GPL, version 3, instead of MIT; the CCRL name Starbreaker; no code of conduct.
 
 ### 28 December 2026
