@@ -190,6 +190,20 @@ Moves at 100,000 positions a move, 8,000 positions, judged at 1,000,000 (network
 
 None picks measurably better or worse moves. The last one was chosen because it gets deepest.
 
+## Deeper than Stockfish, but not better moves (28 December)
+
+Time to depth 18 on an M2 (80 positions, one thread, 64 MB hash, engines taking turns, best of three): Stockfish 19 55.0 s (587k positions a second), main before the two rules 10.0 s, with them 6.8 s (2,456k a second). Not yet repeated on a PC processor.
+
+The moves say something else. 1,000 positions; the change in expected score per 1,000 moves against our main search at 100,000 positions a move (about 0.04 s), judged by each engine's own deeper search, because each judge leans towards its own engine:
+
+| Who picks the move | Depth it reports | Our judge (3,000,000) | Stockfish as judge (1,000,000) |
+|---|---:|---:|---:|
+| Our main search before the two rules, 100,000 | 14.9 | −1.3 ± 2.9 | −1.9 ± 2.9 |
+| Stockfish 19, 100,000 | 15.7 | **+5.7 ± 3.8** | **+12.5 ± 3.4** |
+| Stockfish 19, 25,000 (about equal time) | 12.9 | +2.2 ± 3.8 | **+6.6 ± 3.7** |
+
+At equal positions Stockfish picks better moves by both judges. At equal time it is ahead by its own judge and not clearly by ours. **So the reported depth is not a measure of who searches better**, and being ahead in it is not being ahead of Stockfish. This does not yet say how much is the search and how much the network. Stockfish is used here to compare only, never to tune.
+
 ## Speeding up the network update (28 December, no gain)
 
 Bringing the network's first layer up to date takes about 36% of all time, more than any other part. It is already done only when a score is needed, 0.60 times a position in the benchmark (140,000 updates for 233,825 positions). Measured on an M2:
