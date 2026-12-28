@@ -229,6 +229,48 @@ All three together gained about +28 ± 21 on their earlier selves. Then 40 moves
 - Stockfish spends more on its first five moves (1.80 s against 1.40) and up to 14 s on one move; version 4 never more than 6.4 s.
 - Games: [records/v4/hour-10-against-stockfish.pgn](records/v4/hour-10-against-stockfish.pgn); depth, positions, time and score of every move: `records/v4/hour-10-moves.tsv.gz`.
 
+### After 12 hours: better on positions, weaker in games
+
+Equal positions (30,000 a move), 800 games each, against version 3's network (an earlier copy, before the saving fault was fixed) in the same new search:
+
+| Network | After 3.1 hours | After 12 hours |
+|---|---|---|
+| 1,024 → 16 → 32 | −85 ± 26 | −70 ± 18 |
+| 1,024 → 32 → 32 | −98 ± 25 | −62 ± 17 |
+| 704 → 16 → 32 | −92 ± 30 | −106 ± 19 |
+
+On held-out positions the same networks judge **better** than version 3's (trainer's loss, lower is better; the positions from inside searches may overlap with their training data):
+
+| Network | Leela's positions | Inside searches |
+|---|---|---|
+| Version 3's | 0.002340 | 0.023528 |
+| 1,024 → 16 → 32 | 0.002253 | 0.010452 |
+| 1,024 → 32 → 32 | 0.002260 | 0.010358 |
+| 704 → 16 → 32 | 0.002303 | 0.011091 |
+
+We suspected the search: its margins are tuned to version 3's network, and the new scores are about 15% smaller, with a larger expected error. So 1,024 → 16 → 32 played itself with one or both corrected, 800 games each:
+
+| Correction | Elo |
+|---|---|
+| Scores × 1.18 | −12 ± 16 |
+| Expected error × 0.8 | +2 ± 15 |
+| Both | −16 ± 15 |
+
+**No correction helped, so this is not the explanation.** Uncorrected, against the main branch's network in the newest search: −85 ± 22 (400 games). Differences that remain: version 3's network has separate weights for eight king zones, which these three lack; it saw more positions; and its learning rate had come down, while theirs is still high.
+
+### More inputs: first measurements
+
+The next network gets inputs for attack pairs: which piece attacks or protects which, and from where to where, 54,236 in all. The trainer computes them on the graphics card from the existing data; they match a separate reference program on 4,000 positions, from both sides. Speed at 1,024 neurons, measured while three trainings shared the card, so only the ratios count:
+
+| Inputs | Positions a second |
+|---|---|
+| Pieces | 162,000 |
+| Pieces by king zone | 156,000 |
+| Pieces and attack pairs | 95,000 |
+| Pieces by king zone and attack pairs | 93,000 |
+
+`scripts/feed.py` (branch `more-inputs`) keeps a training supplied with new positions using little disk: about 477,000 a second beside the three trainings. The files it reads hold an estimated 30 billion usable positions. They are Leela Chess Zero games scored by Leela's BT6 and BT4 networks, published by xushawn on Hugging Face under the ODbL licence.
+
 ### Thinking time: +10.7 ± 8.5
 
 Longer when the best move keeps changing, the score falls or other moves are hard to refute; shorter in decided games (branch `clock-2`). Against the old rules, same network and search, 40 moves a minute, 1,042 games: +143 =788 −111, none lost on time. The match was ended early for the test above, not because of its score. Not merged: it has to be repeated on another machine and at 60 s + 0.6 s.
