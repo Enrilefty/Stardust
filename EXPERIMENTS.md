@@ -58,6 +58,25 @@ What the games show: v5 made 27.5 of 50 points as White and 16 of 50 as Black, a
 
 +11 =73 -20. The CCRL Blitz rating that fits best is 3594 (3566 to 3620, chance alone). On the 100 games both copies played, it made 46.5 points against 43.5: better, but not proven by so few games. With the opponents' CCRL 40/15 ratings the same blitz games give 3484 (3458 to 3509); that is not a test at 40/15.
 
+**The 10 billion network against the same ten engines**, same clock and search, ten games each (Viridithas and Velvet 12). It is the end of the first training, with its smallest steps behind it:
+
+| Opponent | 10 billion | 5 billion, the same games |
+|---|---|---|
+| Stockfish 19 | +0 =6 -4 | +0 =6 -4 |
+| Reckless 0.9.0 | +0 =8 -2 | +0 =6 -4 |
+| Berserk 13 | +0 =8 -2 | +0 =7 -3 |
+| Viridithas 15.0.0 | +1 =9 -2 | +1 =10 -1 |
+| Berserk 9 | +1 =8 -1 | +1 =7 -2 |
+| Velvet 7.3.0 | +1 =8 -3 | +1 =8 -3 |
+| Stockfish 11 | +4 =5 -1 | +1 =8 -1 |
+| Koivisto 6.0 | +4 =6 -0 | +2 =8 -0 |
+| Marvin 6.3.0 | +4 =5 -1 | +4 =6 -0 |
+| Rice 7.0.0 (without tables) | +4 =6 -0 | +2 =8 -0 |
+
++19 =69 -16, 53.5 of 104 points against 49 for the 5 billion copy. The CCRL Blitz rating that fits best is 3633 (3606 to 3659, chance alone; 3597 to 3659 when whole openings are drawn again). Median depth 30 against 25, with 0.5 against 1.5 million positions a second.
+
+**The 5 billion copy at CCRL 40/15's clock** (40 moves in 15 minutes, not adjusted to this processor), stopped early to make room: in the 12 games whose openings were played with both colours +4 =4 -4 (Stockfish 19 +0 =2 -2, Berserk 13 +1 -1, Berserk 9 +1 =1, Stockfish 11 +1 =1, Koivisto 6 +1 -1). That fits 3541, with a range of 3444 to 3634: too few games to say much.
+
 **A faster training step.** Adding up the first layer's rows as a sparse matrix product, one table instead of two, and updating the averaged weights every eighth step: 43.1 ms instead of 61.5 ms for 32,768 positions, 760,000 a second instead of 533,000 on an RTX 4090 with nothing else running. The gradients agree to 5e-7 before rounding. 16-bit arithmetic gave no gain. It is used from 10 billion positions on.
 
 **What costs v5 its speed.** All its new inputs together make the same search take 2.6 times as long on this PC. Keeping their rows in the fastest memory changed nothing (2.60 to 2.58), so it is computing, not waiting. Asking the processor early for every line of a row cost more than it saved: asking for the first line only takes 8% less time. A quicker way to find the changed rows gave another 4 to 8%.

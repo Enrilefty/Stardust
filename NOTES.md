@@ -29,6 +29,7 @@ Start here. This page says where Stardust stands, how it is built, what every tr
 
 | Our own estimate on CCRL's scale | Rating | From |
 |---|---:|---|
+| **v5 after 10 billion positions**, 2 min + 1 s | **3633** (3606 to 3659) | 104 games, ten rated engines: +19 =69 −16 |
 | v5 after 5 billion positions, 2 min + 1 s | 3594 (3566 to 3620) | 104 games, ten rated engines: +11 =73 −20 |
 | v5 after 2.5 billion, 2 min + 1 s | 3570 (3533 to 3607) | 100 games, the same engines: +13 =61 −26 |
 | Main with version 3's network, 40 moves a minute | 3510 ± 19 | 420 games, five rated engines |
@@ -61,7 +62,7 @@ These are not CCRL ratings. The ranges cover chance only, not the choice of open
 | 25 and 26 Dec | Mentor | the same | the same data | about $2.21 | −45.5 ± 17.8 against Basic |
 | 27 Dec | 10,240 and 4,096 neurons, three-bit weights | RunPod, RTX 4090 | 1 billion each | $1.39 | too slow, and weaker at equal positions |
 | 27 and 28 Dec | Three compact networks (version 4) | RunPod, RTX 4090 | about 14 hours side by side | about $4.90 | weaker on a clock; ended |
-| 28 Dec | **v5** | the same machine | 10 billion, finished at 19:17 IST | inside the same $9 | error on unseen positions 0.00539 at 0.8 billion, 0.00486 at 5.2 billion, 0.00473 at 10 billion; games against rated engines next |
+| 28 Dec | **v5** | the same machine | 10 billion, finished at 19:17 IST | inside the same $9 | error on unseen positions 0.00539 at 0.8 billion, 0.00486 at 5.2 billion, 0.00473 at 10 billion; 3633 on our CCRL Blitz estimate |
 | 28 Dec, running | v5 goes on | the same machine | to 20 billion, its steps shrinking to the end there | inside the $15 limit | compared with 10 billion straight and against rated engines before any more |
 | 28 and 29 Dec, next | v5 again from nothing, slower | the same machine | 10 billion | inside the $15 limit | peak learning rate 0.0005 instead of 0.0014, rising over the first 5%; the question is whether our steps were too large |
 
@@ -95,6 +96,7 @@ On 28 December at 18:25 IST: **$40.00 paid in, $22.29 spent, $17.71 left at RunP
 
 ### 28 December 2026
 - v5 trained past 8 billion positions. Its 2.5 and 5 billion copies played ten rated engines (table above).
+- v5's finished 10 billion network scored 51% against the ten engines at 2 min + 1 s: 53.5 points against 49 for the 5 billion copy in the same games. Its 40/15 games are running.
 - The present search played Stockfish's on equal networks and lost both matches (lesson 4).
 - The new search was written. With hand-set numbers it is level with the present one: +65 =63 −64.
 - Four more ideas on top of it: +134 =143 −123, +10 ± 22, not proven.
