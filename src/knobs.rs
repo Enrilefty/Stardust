@@ -84,6 +84,16 @@ knobs! {
     twice = 17.0;
     /// Late history learns this much faster.
     learn = 1.0;
+    /// Corrections of the network's score: the weight of all, and of the opponent's last two moves.
+    trust = 1.0;
+    plan = 0.0;
+    /// A stored result that ends a node rewards its move this much.
+    stored = 0.0;
+    /// Quiescence: stands on stored scores (1), stops at the first quiet answer to a check that
+    /// holds (1), and the share of the margin for captures that win too little.
+    q_stored = 0.0;
+    q_evade = 0.0;
+    q_delta = 1.0;
 }
 
 /// The settings in use. Replaced ones are never freed: they are few, and searches may read them.

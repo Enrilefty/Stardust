@@ -27,7 +27,7 @@ const PAWN_SETS: usize = 1 << 10;
 const CORRECTION_SIZE: usize = 1 << 14;
 const CORRECTION_MAX: i32 = 64 * 32;
 /// Correction tables: pawns, each side's other pieces, and the last two moves.
-const CORRECTIONS: usize = 4;
+const CORRECTIONS: usize = 5;
 
 /// Time kept in reserve per move, so lag does not cause a forfeit on time.
 pub const DEFAULT_MOVE_OVERHEAD_MS: u64 = 30;
@@ -870,26 +870,27 @@ impl Searcher {
     }
 
     /// Where this position's entries sit in the correction tables: its pawn
-    /// structure, White's and Black's other pieces, and the two moves that led
-    /// here (slot 0 of the last table when they are unknown).
+    /// structure, White's and Black's other pieces, the two moves that led here, and
+    /// the opponent's last two (slot 0 of a table when the moves are unknown).
     fn correction_slots(&self, board: &Board, ply: usize) -> [usize; CORRECTIONS] {
         let others =
             |c| (board.color(c) & !board.bb(c, Kind::Pawn)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let mix = |h: u64| ((h ^ h >> 29).wrapping_mul(0xBF58_476D_1CE4_E5B9) >> 50) as usize;
-        let moves = match (
-            ply.checked_sub(2).map(|p| self.places[p]),
-            ply.checked_sub(1).map(|p| self.places[p]),
-        ) {
-            (Some(a), Some(b)) if a != NO_PLACE && b != NO_PLACE => {
-                mix((a * PLACES + b) as u64 ^ 0xA5A5_5A5A)
+        let moves = |back, salt| {
+            let place = |back| ply.checked_sub(back).map(|p| self.places[p]);
+            match (place(back), place(1)) {
+                (Some(a), Some(b)) if a != NO_PLACE && b != NO_PLACE => {
+                    mix((a * PLACES + b) as u64 ^ salt)
+                }
+                _ => 0,
             }
-            _ => 0,
         };
         [
             pawn_slot(board),
             CORRECTION_SIZE + mix(others(Color::White)),
             2 * CORRECTION_SIZE + mix(others(Color::Black).rotate_left(17)),
-            3 * CORRECTION_SIZE + moves,
+            3 * CORRECTION_SIZE + moves(2, 0xA5A5_5A5A),
+            4 * CORRECTION_SIZE + moves(3, 0x5A5A_A5A5),
         ]
     }
 
@@ -897,9 +898,13 @@ impl Searcher {
     /// double, the other three tables once each.
     fn correction_value(&self, board: &Board, ply: usize) -> i32 {
         let stm = board.stm.idx();
-        let [p, w, b, m] =
+        let [p, w, b, m, o] =
             self.correction_slots(board, ply).map(|i| self.correction[i][stm] as i32);
-        (2 * p + w + b + m) / 128
+        let k = knobs();
+        if k.trust == 1.0 && k.plan == 0.0 {
+            return (2 * p + w + b + m) / 128;
+        }
+        (((2 * p + w + b + m) as f32 * k.trust + o as f32 * k.plan) / 128.0) as i32
     }
 
     /// Moves every correction for this position towards what search found.
@@ -1062,6 +1067,10 @@ impl Searcher {
                 Bound::None => false,
             };
             if !pv_node && usable && e.depth as i32 >= depth && board.halfmove < 90 {
+                let learn = knobs().stored;
+                if learn > 0.0 && s >= beta && e.mv.is_quiet() && !e.mv.is_none() {
+                    self.reward(board, ply, e.mv, &[], depth, learn);
+                }
                 return s;
             }
         }
@@ -1879,6 +1888,17 @@ impl Searcher {
         let mut stand = 0;
         if !in_check {
             stand = self.evaluate_score(board, ply);
+            // A search of this position knows more than the network alone.
+            if let Some(e) = entry.filter(|_| knobs().q_stored > 0.0) {
+                let s = from_tt(e.score as i32, ply);
+                if !is_mate(s)
+                    && (e.bound == Bound::Exact
+                        || e.bound == Bound::Lower && s > stand
+                        || e.bound == Bound::Upper && s < stand)
+                {
+                    stand = s;
+                }
+            }
             best = stand;
             if best >= beta {
                 return best;
@@ -1898,13 +1918,18 @@ impl Searcher {
         let mut best_move = Move::NONE;
         // Too little to win back to alpha, even if the piece came for free. Alpha only
         // rises, so moves that fail this now need no closer look.
-        let ahead = stand + self.pruning.delta();
+        let ahead = stand + (self.pruning.delta() as f32 * knobs().q_delta) as i32;
+        let evade_all = !in_check || knobs().q_evade == 0.0;
         let hopeless = |m: Move, alpha: i32| {
             let gain = [100, 320, 330, 500, 950, 0][board.kind_at(m.to()).map_or(0, |k| k.idx())];
             !in_check && m.promotion().is_none() && ahead + gain <= alpha
         };
         picker.retain(|m| !hopeless(m, alpha));
         while let Some(m) = picker.next(board) {
+            // One answer to the check holds: only captures may do better.
+            if !evade_all && best > -MATE_BOUND && m.is_quiet() {
+                continue;
+            }
             if !in_check {
                 if hopeless(m, alpha) {
                     continue;
