@@ -19,7 +19,8 @@ FOES = {"v3net": (ENGINE, "/workspace/cost/nets/stardust.nnue"), "v4": (ENGINE, 
 # Other engines: every program in /workspace/foes is called by its file's name.
 FOES.update({os.path.basename(p): (p, None) for p in sorted(glob.glob("/workspace/foes/*")) if os.path.isfile(p)})
 KINDS = {"equal": (["--nodes", "30000"], "books/varied.txt"), "fast": (["--tc", "10+0.1"], "books/varied.txt"),
-         "slow": (["--tc", "60+0.6"], "books/varied.txt"), "ccrl": (["--tc", "40/60"], "books/natural.txt")}
+         "slow": (["--tc", "60+0.6"], "books/varied.txt"), "ccrl": (["--tc", "40/60"], "books/natural.txt"),
+         "blitz": (["--tc", "120+1"], "books/natural.txt")}  # CCRL Blitz: 2 minutes and 1 second a move
 
 
 def named(name, program):
@@ -33,7 +34,7 @@ def named(name, program):
 
 def versus(core, net, foe, kind, pairs, seed, out):
     limit, book = KINDS[kind]
-    shared = "Threads=1,Hash=" + ("256,SyzygyPath=/workspace/tb" if kind == "ccrl" else "64" if kind != "equal" else "16")
+    shared = "Threads=1,Hash=" + ("256,SyzygyPath=/workspace/tb" if kind in ("ccrl", "blitz") else "64" if kind != "equal" else "16")
     program, other = FOES[foe]
     with open(out + ".part", "w") as f:
         subprocess.run(["taskset", "-c", str(core), ENGINE, "versus", "--a", named("v5", ENGINE), "--a-options", f"EvalFile={net},{shared}",
