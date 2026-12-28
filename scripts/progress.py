@@ -9,6 +9,7 @@ import itertools, os, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stages import *
 
+NEWEST = os.environ.get("NEWEST", ENGINE)  # the engine for the games on the clock: the latest search and clock
 name, earlier, minutes = sys.argv[1], sys.argv[2], float(sys.argv[3])
 until, folder = time.time() + minutes * 60, f"{STAGES}/h{name}"
 say = lambda text: print(time.strftime("%H:%M", time.gmtime()), text, flush=True)
@@ -20,7 +21,7 @@ for net in NETS:
     env = dict(os.environ, CUDA_VISIBLE_DEVICES="", OMP_NUM_THREADS="1")
     subprocess.run([sys.executable, "scripts/resave.py", f"{folder}/{net}.nnue", f"{folder}/{net}-whole.nnue"], env=env, check=True)
     for f in (f"{folder}/{net}-whole.nnue", f"{earlier}/{net}.nnue"):
-        got = subprocess.run([ENGINE], input=f"setoption name EvalFile value {f}\nisready\nquit\n", capture_output=True, text=True).stdout
+        got = subprocess.run([NEWEST], input=f"setoption name EvalFile value {f}\nisready\nquit\n", capture_output=True, text=True).stdout
         assert "error" not in got and "readyok" in got, got
 
 
@@ -57,7 +58,7 @@ def worker(core):
         if game:
             # Stage 12 needs the cores next: leave them when the time is up.
             if until - time.time() > 420:
-                versus(core, f"{folder}/{game[0]}-whole.nnue", *game[1:])
+                versus(core, f"{folder}/{game[0]}-whole.nnue", *game[1:], NEWEST)
             else:
                 return
         elif job[0] == "earlier":

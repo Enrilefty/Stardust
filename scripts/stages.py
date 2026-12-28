@@ -60,10 +60,10 @@ def report(folder):
     return "\n".join(lines)
 
 
-def versus(core, net, foe, name, extra, tables):
+def versus(core, net, foe, name, extra, tables, engine=ENGINE):
     shared = "Threads=1,Hash=" + ("256,SyzygyPath=" + TABLES if tables else "16")
     b = [STOCKFISH, shared] if foe == "stockfish" else [ENGINE, shared]
-    cmd = ["taskset", "-c", str(core), ENGINE, "versus", "--a", ENGINE, "--a-options", f"EvalFile={net},{shared}",
+    cmd = ["taskset", "-c", str(core), ENGINE, "versus", "--a", engine, "--a-options", f"EvalFile={net},{shared}",
            "--b", b[0], "--b-options", b[1], "--threads", "1", "--elo0", "0", "--elo1", "0.01", "--pgn", name + ".pgn", *extra]
     # Clock games also keep each move's depth, nodes and time, in the order played.
     env = dict(os.environ, STARDUST_SEARCH_LOG=name + ".log") if tables else None
