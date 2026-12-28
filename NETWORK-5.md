@@ -37,6 +37,20 @@ Tested on 4,886 positions not in check, where version 3's evaluation can be comp
 
 Quiet checks, trapped pieces and single quiet threats gave nothing either (−0.04% to −0.11% over the score, first test without margins). So the verdicts stay and the rest is left out. Limits: a linear fit; positions where our test versions disagreed about the move; the attack pairs may already carry part of what the verdicts say, which only the training test can show.
 
+## Speed so far, and how weights are stored
+
+Same searches (40 of 40 alike), 50,000 positions each, Apple M2, zeros in the new rows, against the same weights without the new inputs (which also have 16 neurons in the first small layer instead of 32):
+
+| Version | Time |
+|---|---|
+| First version | x2.54 to x2.57 |
+| Rows fetched as soon as their numbers are known | **x2.26 to x2.29** |
+| Also keeping a sum for each block of piece rows | x2.31: no gain, left out |
+
+The 32 neurons cost about x1.21 of this (measured on another trained network). In real searches an update touches 15.2 rows a side, not the 10.7 of an average legal move: captures are searched more often, and 10% of updates change the block of piece rows. With all new rows in cache it would still be x2.22, so what remains is arithmetic, not waiting for memory. A PC has not been measured yet.
+
+Piece rows are stored in steps of 8 (header byte 19 = 3): 27 to 28% of the first-layer weights of our trained networks do not fit one byte at step 1. Scores change by 5.6 points rms with steps of 8, and by 172 with weights cut at one byte (networks not trained for either).
+
 ## Why 1,024 neurons and not more
 
 More inputs cost little: only the rows that change are read. More neurons make every row and every evaluation longer. Triumviratus measured −11% speed for 1,536 neurons and −20% for 2,048, against −7.5% for four times the piece rows. Stockfish went from 3,072 back to 1,024 when it added attack inputs.
