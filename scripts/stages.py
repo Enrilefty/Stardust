@@ -65,8 +65,10 @@ def versus(core, net, foe, name, extra, tables):
     b = [STOCKFISH, shared] if foe == "stockfish" else [ENGINE, shared]
     cmd = ["taskset", "-c", str(core), ENGINE, "versus", "--a", ENGINE, "--a-options", f"EvalFile={net},{shared}",
            "--b", b[0], "--b-options", b[1], "--threads", "1", "--elo0", "0", "--elo1", "0.01", "--pgn", name + ".pgn", *extra]
+    # Clock games also keep each move's depth, nodes and time, in the order played.
+    env = dict(os.environ, STARDUST_SEARCH_LOG=name + ".log") if tables else None
     with open(name + ".part", "w") as f:
-        subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT)
+        subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, env=env)
     os.replace(name + ".part", name + ".txt")
 
 
