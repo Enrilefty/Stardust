@@ -54,6 +54,20 @@ FLAT = [0] * 32
 # Must match NOVA_KINGS in src/nnue.rs.
 NOVA_KINGS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 13, 13] + [14, 14, 15, 15] * 4
 NOVA_BUCKETS, NOVA_L2, NOVA_L3 = 16, 16, 32
+BIG = False  # set by `big()`, for --kings squares: the network of NETWORK-5.md
+CLASSES = 1  # rows for each king square, by the opponent's material
+
+
+def big():
+    """All 32 king squares, each with 4 classes of the opponent's material. Both kings share a plane (a side's own
+    king is where its rows say), so there are 11 planes. The small layers exist 32 times: by pieces and by who has a queen."""
+    global BIG, CLASSES, FEATURES, NOVA_BUCKETS
+    BIG, CLASSES, FEATURES, NOVA_BUCKETS = True, 4, 11 * 64, 32
+
+
+def material_class(queens, rooks, minors):
+    """0 to 3 from one side's pieces. PROVISIONAL: the engine's numbering is not decided yet."""
+    return 2 * (queens > 0).long() + (2 * rooks + minors >= 5).long()
 MID = 64  # neurons in the middle stage of a narrowing head
 NOVA_QP = 127  # the pairwise product's int8 scale in the engine
 PACKED = True  # feature lists of 32 pieces, not 64 squares; the sums are the same
@@ -105,11 +119,19 @@ def decode(rec, kings, rows):
         blank, where, what = at == 64, at.clamp(max=63), nibbles
     else:
         blank, where, what = empty, sq, piece
-    own = what * 64 + where
-    opp = (what + 6) % 12 * 64 + (where ^ flip)
+    other = (what + 6) % 12
     slot = lambda k: kings[k // 8 * 4 + k % 8] * FEATURES
-    own_b = (own + slot(own_king)).masked_fill(blank, rows)
-    opp_b = (opp + slot(opp_king)).masked_fill(blank, rows)
+    own_slot, opp_slot = slot(own_king), slot(opp_king)
+    if BIG:
+        what, other = what.masked_fill(what == 11, 5), other.masked_fill(other == 11, 5)
+        have = lambda k: ((piece == k) & ~empty).sum(1, keepdim=True)
+        of = lambda side: material_class(have(side + 4), have(side + 3), have(side + 1) + have(side + 2))
+        # Each side's rows go by the material of the side it plays against.
+        own_slot, opp_slot = own_slot * CLASSES + of(6) * FEATURES, opp_slot * CLASSES + of(0) * FEATURES
+    own = what * 64 + where
+    opp = other * 64 + (where ^ flip)
+    own_b = (own + own_slot).masked_fill(blank, rows)
+    opp_b = (opp + opp_slot).masked_fill(blank, rows)
     own = own.masked_fill(blank, FEATURES)
     opp = opp.masked_fill(blank, FEATURES)
     bucket = b[:, 25]
@@ -117,6 +139,8 @@ def decode(rec, kings, rows):
         queens = (((piece == 4) | (piece == 10)) & ~empty).any(1)
         count = bits.sum(1)
         bucket = (count - 2).clamp(0, 31) // 4 + 8 * queens.long()
+        if BIG:  # no queens, only the side to move's, only the other side's, both
+            bucket = (count - 2).clamp(0, 31) // 4 + 8 * (have(4) > 0).long().squeeze(1) + 16 * (have(10) > 0).long().squeeze(1)
     score = b[:, 26] | (b[:, 27] << 8)
     score = (score - 65536 * (score >= 32768)).float() / SCALE  # signed 16-bit
     result = b[:, 28].float() / 2
@@ -260,7 +284,7 @@ class Nova(torch.nn.Module):
             self.layers += ("mid", mid)
             if levels > 3 or l4:
                 raise SystemExit("--mid needs --levels 0, 1 or 3 and no --l4")
-        self.rows = (max(kings) + 1) * FEATURES
+        self.rows = (max(kings) + 1) * CLASSES * FEATURES
         self.ft = torch.nn.Parameter(torch.zeros(self.rows + 1, hidden))
         self.factor = torch.nn.Parameter((torch.rand(FEATURES + 1, hidden) - 0.5) * 0.2)
         self.fb = torch.nn.Parameter((torch.rand(hidden) - 0.5) * 0.1 + 0.25)
@@ -984,7 +1008,7 @@ def rounded(x, scale):
 def save(net, path):
     if isinstance(net, Tide) and net.neck and net.sees == "pawns" and not net.head:
         return save_tide(net, path)
-    if MENTOR or isinstance(net, Tide) or hasattr(net, "pairs"):  # no engine format (yet, for pairs): the plain weights
+    if MENTOR or isinstance(net, Tide) or hasattr(net, "pairs") or BIG:  # no engine format (yet, for pairs and king squares): the plain weights
         with open(path + ".tmp", "wb") as f:
             torch.save({"dim": getattr(net, "dim", None), "kings": getattr(net, "kings", None), "layers": net.layers if isinstance(net, (Tide, Nova)) else None, "net": {k: v.cpu() for k, v in net.state_dict().items()}}, f)
         return os.replace(path + ".tmp", path)
@@ -1133,7 +1157,7 @@ def main():
     ap.add_argument("--unlevel", type=float, default=0, help="extra weight on positions that are not level")
     ap.add_argument("--hard", type=float, default=0,
                     help="hard-example weighting: 0 off; 1 gives a position with twice the mean error 1.5x the weight")
-    ap.add_argument("--kings", choices=["buckets", "flat"], default="buckets",
+    ap.add_argument("--kings", choices=["buckets", "flat", "squares"], default="buckets",
                     help="king-bucketed inputs, or one set as before")
     ap.add_argument("--patience", type=int, default=3,
                     help="stop after this many epochs without a better held-out loss")
@@ -1195,6 +1219,10 @@ def main():
     UNLEVEL = args.unlevel
     NOVA = args.arch in ("nova", "tide")
     MENTOR = args.arch == "mentor"
+    if args.kings == "squares":
+        if args.arch != "nova" or args.init:
+            raise SystemExit("--kings squares needs --arch nova and starts fresh")
+        big()
     timed = args.hours > 0
     if timed:
         args.epochs = 0  # recorded in the checkpoint; a timed run has no fixed count
@@ -1297,7 +1325,7 @@ def main():
     print(f"{count:,} positions ({count * RECORD / 2**30:.1f} GiB, on {where}), {len(test):,} held out",
           flush=True)
 
-    layout = FLAT if args.kings == "flat" else NOVA_KINGS if NOVA else KING_LAYOUT
+    layout = list(range(32)) if args.kings == "squares" else FLAT if args.kings == "flat" else NOVA_KINGS if NOVA else KING_LAYOUT
     kings = torch.tensor(layout, device=dev)
     layers = (("nova", args.l4) if args.l4 else ("nova",)) + (("clash", args.clash) if args.clash else ()) + (("blocks", args.blocks) if args.blocks else ()) + (("levels", args.levels) if args.levels else ()) + (("panels", args.panels, "pool", args.pool) if args.panels > 1 or args.pool > 1 else ()) + (("mid", args.mid) if args.mid >= 0 else ()) + (("pairs", net_pairs()) if args.pairs else ()) if NOVA else tuple(int(x) for x in args.layers.split(",") if x)
     double = args.arch == "doubletake"
@@ -1330,7 +1358,7 @@ def main():
     share = {"w2": slow, "ft": slow**0.5, "factor": slow**0.5, "fb": slow**0.5, "step": slow**0.5}
     groups = [{"params": [p for n, p in net.named_parameters() if p.requires_grad and share.get(n, 1) == k], "share": k}
               for k in sorted({share.get(n, 1) for n, _ in net.named_parameters()}, reverse=True)]
-    opt = torch.optim.Adam(groups, lr=args.lr, betas=(0.9, 0.999), eps=1e-8)
+    opt = torch.optim.Adam(groups, lr=args.lr, betas=(0.9, 0.999), eps=1e-8, fused=dev == "cuda")
 
     # Weight averaging: an exponential moving average of the weights, which sits
     # nearer the middle of the valley than the last step does. Each epoch both are
