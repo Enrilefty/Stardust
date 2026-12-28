@@ -6,7 +6,7 @@
 At each stage: every network and its checkpoint are kept in $STAGES/hHOUR and saved whole; then
 1. equal positions: 800 games a network at 30,000 positions a move against the newest search with its own network;
 2. CCRL's kind of clock: 40 moves a minute, repeating, 256 MB, one thread, five-piece tables, level
-   openings, against that same engine and against Stockfish at full strength.
+   openings, against Stockfish at full strength and against $NEWEST, the same engine with its own network.
 One game to a core and both engines of a game on that core, so that a busy machine is fair to both. Pairs
 are played in turns, one opening with both colours, so the table is balanced whenever it is read."""
 import glob, itertools, os, re, subprocess, sys, threading, time
@@ -15,6 +15,7 @@ STAGES = os.environ.get("STAGES", "/workspace/stages")
 WORK = os.environ.get("WORK", "/workspace/v6")
 START = float(os.environ.get("START", "1798393020"))  # when the training began, seconds since 1970
 ENGINE = os.environ.get("ENGINE", os.path.abspath("target/release/stardust"))
+NEWEST = os.environ.get("NEWEST", ENGINE)  # plays the clock games: the latest search, clock and speed
 STOCKFISH = os.environ.get("STOCKFISH", "/workspace/sf/src/stockfish")
 TABLES = os.environ.get("TABLES", "/workspace/tb")
 CORES = [int(c) for c in os.environ.get("CORES", "12 13 14 15 16 17 18 19").split()]
@@ -62,7 +63,7 @@ def report(folder):
 
 def versus(core, net, foe, name, extra, tables, engine=ENGINE):
     shared = "Threads=1,Hash=" + ("256,SyzygyPath=" + TABLES if tables else "16")
-    b = [STOCKFISH, shared] if foe == "stockfish" else [ENGINE, shared]
+    b = [STOCKFISH, shared] if foe == "stockfish" else [engine, shared]
     cmd = ["taskset", "-c", str(core), ENGINE, "versus", "--a", engine, "--a-options", f"EvalFile={net},{shared}",
            "--b", b[0], "--b-options", b[1], "--threads", "1", "--elo0", "0", "--elo1", "0.01", "--pgn", name + ".pgn", *extra]
     # Clock games also keep each move's depth, nodes and time, in the order played.
@@ -103,6 +104,8 @@ def main(stage):
     for d in ("equal", "clock"):
         os.makedirs(f"{folder}/{d}", exist_ok=True)
     for net in NETS:
+        if os.path.exists(f"{folder}/ready"):
+            break  # continued after a stop: the networks stay as they were
         for ending in ("nnue", "nnue.pt", "nnue.log"):
             subprocess.run(["cp", f"{WORK}/out/{net}.{ending}", f"{folder}/{net}.{ending}"], check=True)
         env = dict(os.environ, CUDA_VISIBLE_DEVICES="", OMP_NUM_THREADS="1")
@@ -119,11 +122,11 @@ def main(stage):
     cut = 25  # pairs in a job
     play([(whole(n), "search", f"{folder}/equal/{n}-search-{i:03}",
            ["--nodes", "30000", "--pairs", str(cut), "--seed", str(1 + i * cut), "--book", "books/varied.txt"], False)
-          for i in range(equal // cut) for n in NETS], until)
+          for i in range(equal // cut) for n in NETS if not os.path.exists(f"{folder}/equal/{n}-search-{i:03}.txt")], until)
     say("equal positions done\n" + report(folder))
     # One pair to a job; the same openings for all six matches.
     play(((whole(n), foe, f"{folder}/clock/{n}-{foe}-{i:03}",
-           ["--tc", CLOCK, "--pairs", "1", "--seed", str(1 + i), "--book", "books/natural.txt"], True)
+           ["--tc", CLOCK, "--pairs", "1", "--seed", str(101 + i), "--book", "books/natural.txt"], True, NEWEST)
           for i in itertools.count() for foe in os.environ.get("FOES", "search stockfish").split() for n in NETS), until)
     say("finished\n" + report(folder))
     open(f"{folder}/done", "w").close()
