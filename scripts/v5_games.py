@@ -75,7 +75,10 @@ def report(folder):
 
 
 def play(folder, net, minutes, plans):
+    folder = os.path.abspath(folder)
     os.makedirs(folder, exist_ok=True)
+    for name, program in [("v5", ENGINE)] + [(f, p) for f, (p, _) in FOES.items()]:
+        named(name, program)
     until, plans = time.time() + float(minutes) * 60, [p.split(":") for p in plans]
     size = lambda kind: 5 if kind == "equal" else 1
     rows = [[(foe, kind, i) for i in range(int(pairs) // size(kind))] for foe, kind, pairs in plans]
