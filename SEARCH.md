@@ -256,6 +256,8 @@ So the search is a large part of the gap, and Stockfish's does not need its own 
 
 Moves are skipped by the depth they would really get, reductions apply from the second move and to captures, and the move history also knows the pawn structure and older moves. With hand-set numbers it is level with the present search on v5: +65 =63 −64 (+2 ± 31, 25,000 positions a move; one side failed to answer in game 193, cause not found). 35 settings are now being tuned together by games (`kaggle/spsa.py` on that branch).
 
+The test of whether our own deeper search is a fair judge of picked moves used v3's network and was stopped unfinished when work moved to v5 alone. Until it is repeated on v5, search changes are judged by games.
+
 ## Speeding up the network update (28 December, no gain)
 
 Bringing the network's first layer up to date takes about 36% of all time, more than any other part. It is already done only when a score is needed, 0.60 times a position in the benchmark (140,000 updates for 233,825 positions). Measured on an M2:
