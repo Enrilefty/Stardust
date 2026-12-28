@@ -61,7 +61,7 @@ These are not CCRL ratings. The ranges cover chance only, not the choice of open
 | 25 and 26 Dec | Mentor | the same | the same data | about $2.21 | −45.5 ± 17.8 against Basic |
 | 27 Dec | 10,240 and 4,096 neurons, three-bit weights | RunPod, RTX 4090 | 1 billion each | $1.39 | too slow, and weaker at equal positions |
 | 27 and 28 Dec | Three compact networks (version 4) | RunPod, RTX 4090 | about 14 hours side by side | about $4.90 | weaker on a clock; ended |
-| 28 Dec, running | **v5** | the same machine | 8.2 of 10 billion at 18:19 IST | inside the same $9 | error on unseen positions 0.00539 at 0.8 billion, 0.00486 at 8.2 billion |
+| 28 Dec, running | **v5** | the same machine | 8.2 of 10 billion at 18:19 IST | inside the same $9 | error on unseen positions 0.00539 at 0.8 billion, 0.00486 at 5.2 billion, 0.00484 at 7.8 billion (best so far): slow since 5 billion |
 | 28 and 29 Dec, planned | v5 goes on | the same machine | to 50 billion | about $6 more | the 10 and 50 billion copies are the fair comparison: those between are caught in mid-training |
 
 All positions and scores come from Leela Chess Zero's public data. Stockfish's evaluations are never used for training or tuning.
@@ -98,6 +98,8 @@ On 28 December at 18:25 IST: **$40.00 paid in, $22.29 spent, $17.71 left at RunP
 - The new search was written. With hand-set numbers it is level with the present one: +65 =63 −64.
 - Four more ideas on top of it: +134 =143 −123, +10 ± 22, not proven.
 - v5's doubt was worked out twice for some positions and now is not: 3.6% fewer instructions on the Mac, no gain measured on a PC, the same moves.
+- A training step became 43% faster (760,000 positions a second instead of 533,000, measured alone on the card), used from 10 billion on.
+- The 5 billion copy started a small test at CCRL 40/15's clock: 20 games against five engines.
 - Clock use at 2 min + 1 s is about the same as our opponents': 31 seconds left at the end against their 25.
 - Decided by the author: v5 only; training goes on to 50 billion.
 

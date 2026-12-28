@@ -6,7 +6,7 @@ Every network shape and training idea we have tried, what came out, and why we t
 
 ## v5 while it trains (28 December 2026)
 
-The v5 network ([design](https://github.com/farilyaz/Stardust/blob/attack-pairs/NETWORK-5.md)) trains on one RTX 4090 towards 10 billion Leela positions at about 500,000 a second. Its copies are tested on the slow cores and two fast cores of the same machine, one game to a core, both engines of a game on that core.
+The v5 network ([design](NETWORK-5.md)) trains on one RTX 4090 towards 10 billion Leela positions at about 500,000 a second. Its copies are tested on the slow cores and two fast cores of the same machine, one game to a core, both engines of a game on that core.
 
 **Against v3's network, both in the new search.** Equal positions means 30,000 a move.
 
@@ -40,6 +40,25 @@ Level at equal positions, clearly behind on a clock: v5 searched about 0.8 milli
 What the games show: v5 made 27.5 of 50 points as White and 16 of 50 as Black, and 21 of its 26 losses came as Black. In none of the 61 draws did it score itself 1.5 pawns ahead twice in a row, while in 12 the opponent did: the draws were mostly level games or ones it saved, not wins it let slip. In losses it reached a score of 1 pawn 12 moves later than the opponent, but in wins as well, so that is mostly the smaller scale of its scores and not blindness. In the games whose logs match move for move (54), its median search was about 1.1 million positions in the first 20 moves against 3.6 million for the opponents, in the same 3.9 seconds.
 
  Koivisto needed a one-byte fix for a crash with a table path.
+
+**The 5 billion copy against the same ten engines**, same clock, openings and search, ten games each (Stockfish 19 and Reckless 12):
+
+| Opponent | 5 billion | 2.5 billion, ten games |
+|---|---|---|
+| Stockfish 19 | +0 =7 -5 | +0 =5 -5 |
+| Reckless 0.9.0 | +0 =7 -5 | +0 =6 -4 |
+| Berserk 13 | +0 =7 -3 | +1 =4 -5 |
+| Viridithas 15.0.0 | +1 =8 -1 | +1 =5 -4 |
+| Berserk 9 | +1 =7 -2 | +2 =7 -1 |
+| Velvet 7.3.0 | +0 =7 -3 | +1 =5 -4 |
+| Stockfish 11 | +1 =8 -1 | +2 =7 -1 |
+| Koivisto 6.0 | +2 =8 -0 | +2 =6 -2 |
+| Marvin 6.3.0 | +4 =6 -0 | +3 =7 -0 |
+| Rice 7.0.0 (without tables) | +2 =8 -0 | +1 =9 -0 |
+
++11 =73 -20. The CCRL Blitz rating that fits best is 3594 (3566 to 3620, chance alone). On the 100 games both copies played, it made 46.5 points against 43.5: better, but not proven by so few games. With the opponents' CCRL 40/15 ratings the same blitz games give 3484 (3458 to 3509); that is not a test at 40/15.
+
+**A faster training step.** Adding up the first layer's rows as a sparse matrix product, one table instead of two, and updating the averaged weights every eighth step: 43.1 ms instead of 61.5 ms for 32,768 positions, 760,000 a second instead of 533,000 on an RTX 4090 with nothing else running. The gradients agree to 5e-7 before rounding. 16-bit arithmetic gave no gain. It is used from 10 billion positions on.
 
 **What costs v5 its speed.** All its new inputs together make the same search take 2.6 times as long on this PC. Keeping their rows in the fastest memory changed nothing (2.60 to 2.58), so it is computing, not waiting. Asking the processor early for every line of a row cost more than it saved: asking for the first line only takes 8% less time. A quicker way to find the changed rows gave another 4 to 8%.
 
