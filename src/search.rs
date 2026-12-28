@@ -253,6 +253,10 @@ pub struct Searcher {
     /// Each node's remaining depth once extensions and hindsight are applied.
     node_depth: [i32; MAX_PLY + 2],
     keys: Vec<u64>,
+    /// Nodes spent on each root move in this search.
+    root_nodes: Vec<(Move, u64)>,
+    /// The score after our last move, to notice a game that is slipping. Forgotten by `clear`.
+    score_before: Option<i32>,
     pv: Vec<Vec<Move>>,
     limits: Limits,
     start: Instant,
@@ -357,6 +361,8 @@ impl Searcher {
             results: Vec::new(),
             node_depth: [0; MAX_PLY + 2],
             keys: Vec::new(),
+            root_nodes: Vec::new(),
+            score_before: None,
             pv: vec![Vec::new(); MAX_PLY + 2],
             limits: Limits::default(),
             start: Instant::now(),
@@ -371,6 +377,7 @@ impl Searcher {
     pub fn clear(&mut self) {
         self.probe_count = [0; 16];
         self.tt.clear();
+        self.score_before = None;
         self.clear_history();
         self.helpers.iter_mut().for_each(Searcher::clear_history);
     }
@@ -499,7 +506,8 @@ impl Searcher {
         let Some(&first) = legal.first() else { return report };
         report.best = first;
         let max_depth = self.limits.depth.unwrap_or(100).clamp(1, 100);
-        let (mut stable, mut best_before, mut last_score) = (0usize, Move::NONE, 0);
+        let (mut unrest, mut best_before, mut last_score) = (0.0, Move::NONE, 0);
+        let (clock, soft) = (self.limits.soft != self.limits.hard, self.limits.soft);
         // MultiPV: each line's last score, for its aspiration window.
         let lines = self.multipv.clamp(1, legal.len());
         let mut line_scores = vec![0; lines];
@@ -553,21 +561,22 @@ impl Searcher {
             } else {
                 info(&report);
             }
-            // With a clock, spend less when the best move keeps its place and
-            // more when it changes or the score drops.
-            let (clock, soft) = (self.limits.soft != self.limits.hard, self.limits.soft);
-            stable = if Some(best_before) == report.pv.first().copied() { stable + 1 } else { 0 };
+            // With a clock, think longer where it matters: `need` is about 1 for a usual move.
+            unrest = 0.5 * unrest + f64::from(best_before != report.best);
             best_before = report.best;
-            let mut scale = 1.0;
+            let mut need = 1.0;
             if clock && depth >= 6 {
-                scale = [1.6, 1.25, 1.0, 0.85, 0.75][stable.min(4)];
-                scale *= 1.0
-                    + ((last_score - report.score) as f64 / (SCALE as f64 * 100.0)).clamp(0.0, 0.6);
+                let share = self.root_nodes.iter().find(|r| r.0 == report.best).map_or(0, |r| r.1);
+                need = self.need(&report, unrest, share as f64 / self.nodes.max(1) as f64, last_score);
+                // Nothing to decide: enough for a score and a move to ponder on.
+                if legal.len() == 1 && !self.pondering {
+                    break;
+                }
             }
             last_score = report.score;
             self.check_ponder();
             let elapsed = self.start.elapsed().as_secs_f64();
-            if !self.pondering && soft.is_some_and(|t| elapsed >= t.as_secs_f64() * 0.6 * scale) {
+            if !self.pondering && soft.is_some_and(|t| elapsed >= t.as_secs_f64() * 0.6 * need) {
                 break;
             }
             if is_mate(score) && MATE - score.abs() <= depth / 2 && self.limits.depth.is_none() {
@@ -578,7 +587,25 @@ impl Searcher {
                 break;
             }
         }
+        if clock {
+            self.score_before = Some(report.score);
+        }
         report
+    }
+
+    /// How much more or less than usual this move deserves.
+    fn need(&self, report: &Report, unrest: f64, share: f64, last_score: i32) -> f64 {
+        let pawns = |score: i32| score as f64 / (SCALE as f64 * 100.0);
+        // The best move keeps changing, now or a few depths ago.
+        let doubt = (0.72 + 0.8 * unrest).min(1.8);
+        // The score falls: since the last depth, or since our last move.
+        let slip = pawns(last_score - report.score)
+            .max(0.6 * self.score_before.map_or(0.0, |s| pawns(s - report.score)));
+        // The other moves took little work to refute: this one stands out.
+        let rivals = 1.35 - 0.5 * share;
+        // A game that is won or lost needs less care than a level one.
+        let open = (1.3 - 0.06 * pawns(report.score).abs()).clamp(0.6, 1.0);
+        doubt * (1.0 + slip.clamp(0.0, 0.7)) * rivals * open
     }
 
     /// The legal moves of `board`, keeping only `searchmoves` when that is set.
@@ -618,6 +645,7 @@ impl Searcher {
         self.pondering = self.ponder.load(Ordering::Relaxed);
         self.limits = limits;
         self.nodes = 0;
+        self.root_nodes.clear();
         self.moves_pruned = 0;
         self.seldepth = 0;
         self.aborted = false;
@@ -1437,6 +1465,7 @@ impl Searcher {
                 }
             }
 
+            let nodes_before = self.nodes;
             let mut extension = 0;
             if let Some(e) = entry.filter(|_| {
                 m == tt_move && ply > 0 && depth >= 7 && (ply as i32) < 2 * self.root_depth
@@ -1517,6 +1546,13 @@ impl Searcher {
                 }
             }
             self.keys.pop();
+            if ply == 0 {
+                let spent = self.nodes - nodes_before;
+                match self.root_nodes.iter_mut().find(|r| r.0 == m) {
+                    Some(r) => r.1 += spent,
+                    None => self.root_nodes.push((m, spent)),
+                }
+            }
             if self.aborted {
                 return 0;
             }
