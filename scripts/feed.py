@@ -21,6 +21,7 @@ ap.add_argument("--keep", type=int, default=6)
 ap.add_argument("--scale", type=int, default=1000)
 ap.add_argument("--seed", type=int, default=1)
 ap.add_argument("--piece", type=int, default=250 << 20, help="bytes")
+ap.add_argument("--held-out", default="", help="write a million positions of one piece here first, and never feed that piece")
 ap.add_argument("--stop-after", type=int, default=0, help="shards, for a test")
 a = ap.parse_args()
 HF, LEAST = "https://huggingface.co", 100_000  # fewer positions than this in a shard is a failure
@@ -120,17 +121,28 @@ def pieces():
     """(key, url, size, start, seed) for ever, round after round."""
     all_files, turn = files(), 0
     say(f"{len(all_files)} files, {sum(s for _, s in all_files) / 1e9:.0f} GB")
+    spare = {all_files[0][0].rsplit("/", 1)[1] + ":0"} if a.held_out else set()  # the start of the first file
     path = f"{a.shards}/taken.txt"
     taken = set(open(path).read().split()) if os.path.exists(path) else set()
     while True:
         todo = [(f"{turn}:{url.rsplit('/', 1)[1]}:{at}", url, size, at) for url, size in all_files for at in range(0, size, a.piece)]
         random.Random(a.seed * 1000 + turn).shuffle(todo)
         for n, (key, url, size, at) in enumerate(todo):
-            if key not in taken:
+            if key not in taken and key.split(":", 1)[1] not in spare:
                 yield key, url, size, at, (a.seed * 1000 + turn) * 100_000 + n + 1
         turn += 1
 
 
+if a.held_out and not os.path.exists(a.held_out):
+    url, size = files()[0]
+    if not shard(0, "held-out", url, size, 0, 1):
+        raise SystemExit("no test positions")
+    os.replace(f"{a.shards}/000000.bin", a.held_out)
+    with open(a.held_out, "r+b") as f:  # from all over the piece: its games follow each other
+        b = f.read()
+        step = max(1, len(b) // 32 // 1_000_000)
+        f.seek(0); f.truncate(); f.write(b"".join(b[i : i + 32] for i in range(0, len(b) // 32 * 32, 32 * step))[:32_000_000])
+    made[:] = [0, 0]
 begun, failures, source = time.time(), 0, pieces()
 number = max([int(os.path.basename(p)[:6]) for p in glob.glob(f"{a.shards}/[0-9]*.bin")], default=0)
 with cf.ThreadPoolExecutor(a.workers) as pool:

@@ -179,6 +179,16 @@ elif what == "rehearse-v4":
     slug = "stardust-rehearse-v4" + ("-gpu" if gpu else "") + ("-10k" if "10k" in sys.argv else "")
     push(slug, slug, {"cells": [{"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": run}],
                       "metadata": notebook("visited.ipynb", {})["metadata"], "nbformat": 4, "nbformat_minor": 4}, gpu=gpu)
+elif what == "rehearse-v5":
+    # rehearse-v5 [BRANCH]: scripts/rehearse-v5.sh, before paying for a GPU
+    check_quota(4)
+    run = ("import os\nos.environ['PATH'] = os.path.expanduser('~/.cargo/bin') + ':' + os.environ['PATH']\n"
+           "!curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -q\n"
+           f"!git clone -q --depth 1 -b {sys.argv[2] if len(sys.argv) > 2 else 'more-inputs'} https://github.com/farilyaz/Stardust /tmp/Stardust\n"
+           "!bash /tmp/Stardust/scripts/rehearse-v5.sh")
+    push("stardust-rehearse-v5", "stardust-rehearse-v5",
+         {"cells": [{"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": run}],
+          "metadata": notebook("visited.ipynb", {})["metadata"], "nbformat": 4, "nbformat_minor": 4}, gpu=True)
 elif what == "shapes-cpu":
     # shapes-cpu N SHAPE...: the same with 256 neurons and 100 million positions, on free processors.
     push(f"stardust-shapes-cpu-{sys.argv[2]}", f"stardust-shapes-cpu-{sys.argv[2]}",

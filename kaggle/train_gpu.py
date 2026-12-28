@@ -1239,6 +1239,8 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--hf-repo", default="", help="for example name/stardust-nnue")
     ap.add_argument("--hours", type=float, default=0, help="train for this long instead of --epochs")
+    ap.add_argument("--positions", type=float, default=0, help="train on this many positions, such as 10e9, instead of --hours; a restart goes on counting")
+    ap.add_argument("--keep-at", default="", help="with --positions: also keep the averaged network after these many, such as 2.5e9,5e9")
     ap.add_argument("--result-weight", type=float, default=0.1)
     ap.add_argument("--l2", type=int, default=NOVA_L2, help="nova, tide: neurons in the first hidden layer (the engine reads 16)")
     ap.add_argument("--l3", type=int, default=NOVA_L3, help="nova, tide: neurons in the second hidden layer (the engine reads 32)")
@@ -1317,7 +1319,10 @@ def main():
         if args.pairs or args.levels or args.clash or args.blocks or args.mid >= 0 or args.l4 or args.panels > 1:
             raise SystemExit("--kings squares has its own inputs and layers: only --hidden, --l2 and --l3")
         big()
-    timed = args.hours > 0
+    counted = args.positions > 0
+    if counted and args.hours:
+        raise SystemExit("--positions or --hours, not both")
+    timed = args.hours > 0 or counted
     if timed:
         args.epochs = 0  # recorded in the checkpoint; a timed run has no fixed count
     torch.manual_seed(args.seed)
@@ -1504,12 +1509,18 @@ def main():
         torch.set_rng_state(state["rng"].cpu())
         first = state["epoch"] + 1
         used = state.get("used", 0.0)
+        learned = state.get("learned", 0)
         best, stale = state.get("best", float("inf")), state.get("stale", 0)
         print(f"resuming after epoch {state['epoch']}", flush=True)
     else:
         used = 0.0  # seconds of training so far, for a timed run
+        learned = 0  # positions so far
         best, stale = float("inf"), 0
     budget = args.hours * 3600
+    marks = sorted(float(x) for x in args.keep_at.split(",") if x)
+
+    def progress():
+        return learned / args.positions if counted else used / budget
 
     def rate(done):
         return 0.03 * args.lr + args.lr * (1 + math.cos(min(done, 1) * math.pi)) / 2
@@ -1523,7 +1534,7 @@ def main():
         if improved or HARD > 0 or UNLEVEL > 0:
             save(net, args.out)
         torch.save({"hidden": args.hidden, "kings": layout, "layers": layers, "epochs": args.epochs, "epoch": epoch, "loss": loss,
-                    "used": used, "best": best, "stale": stale, "net": net.state_dict(), "opt": opt.state_dict(),
+                    "used": used, "learned": learned, "best": best, "stale": stale, "net": net.state_dict(), "opt": opt.state_dict(),
                     "rng": torch.get_rng_state()}, checkpoint + ".tmp")
         os.replace(checkpoint + ".tmp", checkpoint)  # never leaves half a checkpoint
 
@@ -1534,8 +1545,8 @@ def main():
     if first == 1 and args.init:
         best = start_loss  # a warm start must beat the network it started from
     epoch, steps = first, 0
-    while (used < budget) if timed else (epoch <= args.epochs):
-        lr = rate(used / budget if timed else (epoch - 1) / args.epochs)
+    while (progress() < 1) if timed else (epoch <= args.epochs):
+        lr = rate(progress() if timed else (epoch - 1) / args.epochs)
         for g in opt.param_groups:
             g["lr"] = lr * g["share"]
         start = time.time()
@@ -1546,14 +1557,14 @@ def main():
                 now = time.time()
                 used += now - tick
                 tick = now
-                if used >= budget:
+                if progress() >= 1:
                     break
                 for g in opt.param_groups:
-                    g["lr"] = rate(used / budget) * g["share"]
+                    g["lr"] = rate(progress()) * g["share"]
                 if now - last_save > 1800:
                     last_save = now
                     save_all(epoch - 1, float("nan"))  # mid-epoch: resumes with this epoch
-                    print(f"saved during epoch {epoch}, {used / 3600:.2f} h used", flush=True)
+                    print(f"saved during epoch {epoch}, {used / 3600:.2f} h used, {learned / 1e9:.2f} billion positions", flush=True)
                     if hf:
                         hf.send([(args.out, name), (checkpoint, os.path.basename(checkpoint))],
                                 f"During epoch {epoch}: {used / 3600:.2f} h used")
@@ -1563,12 +1574,21 @@ def main():
                 torch.nn.utils.clip_grad_norm_(params, 1.0)
                 if steps < 1000:
                     for g in opt.param_groups:
-                        g["lr"] = rate(used / budget if timed else (epoch - 1) / args.epochs) * (steps + 1) / 1000 * g["share"]
+                        g["lr"] = rate(progress() if timed else (epoch - 1) / args.epochs) * (steps + 1) / 1000 * g["share"]
             opt.step()
             steps += 1
             seen += len(batch)
+            learned += len(batch)
+            if ema is not None and counted and marks and learned - len(batch) < marks[0] <= learned:
+                swap_in_ema()
+                kept = f"{args.out.removesuffix('.nnue')}-{marks[0] / 1e9:g}b.nnue"
+                save(net, kept)
+                swap_in_ema()
+                print(f"kept {kept}", flush=True)
+            while marks and marks[0] <= learned:
+                marks.pop(0)
             # Not in the last part of the training, so that what has woken up can still find its use.
-            if args.wake and isinstance(net, Nova) and steps % args.wake == 0 and (used / budget if timed else (epoch - 1) / args.epochs) < 0.7:
+            if args.wake and isinstance(net, Nova) and steps % args.wake == 0 and (progress() if timed else (epoch - 1) / args.epochs) < 0.7:
                 woken += wake(net, lambda: loss_of(net, batch, kings, train=False), lambda p: averages.get(id(p)))
             if isinstance(net, (Nova, Tide, Doubletake)):
                 net.clamp_weights()  # only the integer layers; the head is float
@@ -1602,7 +1622,7 @@ def main():
         save_all(epoch, loss, improved)
         lr = opt.param_groups[0]["lr"]
         print(f"epoch {epoch}: held-out loss {loss:.5f}, lr {lr:.6f}, "
-              f"{time.time() - start:.0f} s" + (f", {used / 3600:.2f} h of {args.hours} used" if timed else "")
+              f"{time.time() - start:.0f} s" + (f", {used / 3600:.2f} h, {learned / 1e9:.2f} of {args.positions / 1e9:g} billion positions" if counted else f", {used / 3600:.2f} h of {args.hours} used" if timed else "")
               + f", {speed:,.0f} positions a second"
               + (", best so far" if improved else f", no better for {stale}"), flush=True)
         if NOVA:
