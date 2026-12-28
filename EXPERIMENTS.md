@@ -47,7 +47,7 @@ What the games show: v5 made 27.5 of 50 points as White and 16 of 50 as Black, a
 
 **A cool-down is not worth it.** 100 million more positions in small steps lowered a copy's error by 0.1% on one test set and 2% on the other.
 
-**The compact networks of v4 after 12 hours, on the clock** (40 moves a minute, stopped early, before the search fix of 28 December): against v3's network in the same search +6 =35 -13, +3 =29 -20 and +4 =27 -21; against Stockfish 19 +0 =14 -38, +0 =17 -35 and +0 =15 -37 (compact, 32 wide, 704 neurons).
+**The compact networks of v4 after 12 hours, on the clock** (40 moves a minute, stopped early, before the search fix of 28 December): against v3's network in the same search +6 =35 -13, +3 =29 -20 and +4 =27 -21; against Stockfish 19 +0 =14 -38, +0 =17 -35 and +0 =15 -37 (compact, 32 wide, 704 neurons). On Kaggle, at the same clock, against the whole of v3 with its old search (`1ae33b50` against `35935771`): -65.9 ± 21.7, -105.2 ± 28.6 and -107.1 ± 28.9, all three stopped as not stronger.
 
 ## Where it stands (27 December 2026)
 
