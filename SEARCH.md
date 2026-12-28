@@ -219,6 +219,10 @@ A private copy of Stockfish 19 was given **our** network in place of its own, so
 
 The last column is the same private build with its own network; the ordinary Stockfish scores about the same. **With the same network, Stockfish's search is clearly better than ours only at 6,000 positions a move**; from 25,000 no difference is seen, though one of up to about 6 is not excluded. Most of the distance comes from the network. Its search is tuned to its own network, so ours may be flattered here.
 
+**Correction (28 December, afternoon).** The private build in this table still contained our counting code from "How often each rule is wrong", which now and then searches a pruned move to see whether pruning it was wrong. Those searches came out of Stockfish's budget: about 13% of it, measured at 25,000 positions a move. So the table is unfair to Stockfish, in both of its columns, and "no difference is seen" from 25,000 is not established.
+
+The same build on 8,000 positions at 25,000 a move, our judge at 1,000,000, against main with the skipped-answers fix: +0.16 ± 1.28. This has the same fault and is no proof of a level search either. A build without the counting code is made; its comparison was stopped before any result and is still to be done.
+
 The evaluations alone, without search, on the 946 positions not in check: Stockfish's predicts even our own 400,000-position search better than ours does (error 0.115 against 0.149 in expected score). In positions whose best move is quiet the distance is small (0.095 against 0.107); it is widest where something can be taken.
 
 ### Skipped answers to threats (in main since 28 December)
