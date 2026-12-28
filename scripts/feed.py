@@ -81,15 +81,17 @@ lock, made = threading.Lock(), [0, 0]
 
 def shard(number, key, url, size, start, seed):
     out = f"{a.shards}/{number:06d}"
+    piece = f"{'/dev/shm' if os.path.isdir('/dev/shm') else a.shards}/feed-{os.getpid()}-{number}.binpack"
     try:
         end = min(size, start + a.piece)
         data = blocks(get(url, start, end), start == 0, end == size)
-        read = subprocess.Popen([BT, "/dev/stdin", "--keep", str(a.keep), "--scale", str(a.scale), "--seed", str(seed)],
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        with open(piece, "wb") as f:  # in memory: the converter wants a file
+            f.write(data)
+        del data
+        read = subprocess.Popen([BT, piece, "--keep", str(a.keep), "--scale", str(a.scale), "--seed", str(seed)],
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         write = subprocess.Popen([SD, "convert", "--data", "-", "--out", out + ".tmp"], stdin=read.stdout, stdout=subprocess.DEVNULL)
         read.stdout.close()
-        read.stdin.write(data)
-        read.stdin.close()
         if write.wait() or read.wait():
             raise OSError("conversion failed")
         count = os.path.getsize(out + ".tmp") // 32
@@ -109,6 +111,9 @@ def shard(number, key, url, size, start, seed):
         if os.path.exists(out + ".tmp"):
             os.remove(out + ".tmp")
         return False
+    finally:
+        if os.path.exists(piece):
+            os.remove(piece)
 
 
 def pieces():
