@@ -1235,6 +1235,10 @@ def main():
 
         def batches():
             nonlocal count
+            # Shards that scripts/feed.py has deleted are let go of: their space comes back when nothing maps them.
+            for path in [p for p in maps if not os.path.exists(p)]:
+                if len(maps) > 1:
+                    del maps[path]
             for path in sorted(glob.glob(args.watch)):
                 if path not in maps:
                     n = os.path.getsize(path) // RECORD
