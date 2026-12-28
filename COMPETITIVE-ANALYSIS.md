@@ -195,6 +195,8 @@ Read on 28 December: [Bayeselo](https://www.remi-coulom.fr/Bayesian-Elo/) by Ré
 
 **When to submit the next version** (proposal, 28 December). Wait for a clearly stronger one, and submit it when all of these hold: about 3500 or more in our own rating test (`python3 kaggle/launch.py gauntlet REF`, games against six engines that CCRL has rated), a clear win over 2.0.0 under CCRL's conditions, and no crash, illegal move or loss on time in at least 500 games, some at the real 40 moves in 15 minutes.
 
+**Main in that test (28 December):** about 3510 ± 19 with v3's network (`a5a770e6`), 420 games at 40 moves a minute: Halogen 12 +24 =53 −7, Carp 3.0.1 +29 =49 −6, BlackMarlin 9.0 +12 =63 −9, Halogen 13 +10 =64 −10, Velvet 8.1.1 +10 =50 −24. The sixth, Stormphrax 5.0.0, stopped with an illegal move in every set and is left out. This is our own estimate, not a CCRL rating; the margin covers the games only, not errors in the opponents' ratings.
+
 **What was wrong in our own tests, and is fixed since 28 December:** no match had ever used a repeating clock; the engine wasted 6 to 7% of one and rushed its time into the last moves; the book was lopsided; the hash was 64 or 128 MB; most matches had no endgame tables; and games ran on every core at once.
 
 ### Where the edge could be

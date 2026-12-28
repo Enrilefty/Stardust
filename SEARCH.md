@@ -241,6 +241,21 @@ The check on 8,000 positions, 100,000 positions a move unless noted, gain in exp
 
 So it helps where positions are few and changes nothing measurable where they are many. Merged with all three remedies, as decided before the check.
 
+### Which search is better? Theirs, by games (28 December)
+
+Two matches where both engines use the same network, one thread, 25,000 positions a move, 100 games each. Only the search differs, except that our search also uses a doubt value that Stockfish's network does not give, so it was fixed in the first match. Stockfish is used here to compare only; nothing from it is in this repository.
+
+| Network both sides use | Our search | Elo |
+|---|---:|---:|
+| Stockfish 19's | +14 =37 −49 | −127 ± 40 |
+| Ours (v3) | +11 =35 −54 | −160 ± 49 |
+
+So the search is a large part of the gap, and Stockfish's does not need its own network to show it. This corrects the section "Mostly the network" above, which judged picked moves by a deeper search of our own: a judge that searches as we do may not see what we miss.
+
+### A new search tuned to v5 (branch `search-5`, in progress)
+
+Moves are skipped by the depth they would really get, reductions apply from the second move and to captures, and the move history also knows the pawn structure and older moves. With hand-set numbers it is level with the present search on v5: +65 =63 −64 (+2 ± 31, 25,000 positions a move; one side failed to answer in game 193, cause not found). 35 settings are now being tuned together by games (`kaggle/spsa.py` on that branch).
+
 ## Speeding up the network update (28 December, no gain)
 
 Bringing the network's first layer up to date takes about 36% of all time, more than any other part. It is already done only when a score is needed, 0.60 times a position in the benchmark (140,000 updates for 233,825 positions). Measured on an M2:
