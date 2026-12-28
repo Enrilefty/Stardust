@@ -49,6 +49,8 @@ Same searches (40 of 40 alike), 50,000 positions each, Apple M2, zeros in the ne
 
 The 32 neurons cost about x1.21 of this (measured on another trained network). In real searches an update touches 15.2 rows a side, not the 10.7 of an average legal move: captures are searched more often, and 10% of updates change the block of piece rows. With all new rows in cache it would still be x2.22, so what remains is arithmetic, not waiting for memory. A PC has not been measured yet.
 
+Not worth building: guessing the score after a capture from the position before it plus the piece taken, to spare the network. Over 100 positions of 50,000 each the guess misses by 114 points on average; with a margin of 100 it would replace 3.9% of all network calls and be wrong about beta in 5.2% of those.
+
 Piece rows are stored in steps of 8 (header byte 19 = 3): 27 to 28% of the first-layer weights of our trained networks do not fit one byte at step 1. Scores change by 5.6 points rms with steps of 8, and by 172 with weights cut at one byte (networks not trained for either).
 
 ## Why 1,024 neurons and not more
