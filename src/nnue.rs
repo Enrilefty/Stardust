@@ -163,6 +163,8 @@ pub struct Network {
     /// One-byte weights of the v5 network, a row for each input of `inputs.rs`, in place of
     /// `feature_weights`; empty in every other network.
     pub big: Aligned,
+    /// A piece row's byte counts `1 << shift` in it.
+    pub shift: u8,
 }
 
 /// A number the first layer keeps its running sums in.
@@ -591,23 +593,71 @@ pub fn nova_bucket(board: &Board) -> usize {
 
 /// Rows by number.
 #[derive(Clone)]
-struct Rows([u32; 256], usize);
+struct List([u32; 256], usize);
+
+impl List {
+    #[inline]
+    fn all(&self) -> &[u32] {
+        &self.0[..self.1]
+    }
+}
+
+/// Rows of the v5 network, those of the pieces apart.
+#[derive(Clone)]
+struct Rows {
+    pieces: List,
+    rest: List,
+}
 
 impl Default for Rows {
     fn default() -> Self {
-        Rows([0; 256], 0)
+        Rows { pieces: List([0; 256], 0), rest: List([0; 256], 0) }
     }
 }
 
 impl Rows {
     #[inline]
     fn push(&mut self, row: u32) {
-        self.0[self.1] = row;
-        self.1 += 1;
+        let piece = (row as usize) < crate::inputs::PAIRS;
+        let list = if piece { &mut self.pieces } else { &mut self.rest };
+        list.0[list.1] = row;
+        list.1 += 1;
     }
-    fn all(&self) -> &[u32] {
-        &self.0[..self.1]
+    fn clear(&mut self) {
+        (self.pieces.1, self.rest.1) = (0, 0);
     }
+}
+
+/// Adds and takes away one tile of each row. A row that goes is taken from one that comes while
+/// both are bytes, which costs one instruction.
+#[inline(always)]
+fn add_tiles<'a>(
+    acc: &mut [i16; TILE],
+    adds: &[u32],
+    subs: &[u32],
+    tile: impl Fn(u32) -> &'a [i8; TILE],
+) {
+    let both = adds.len().min(subs.len());
+    let mut sums = *acc;
+    for (&a, &s) in adds.iter().zip(subs) {
+        let (a, s) = (tile(a), tile(s));
+        for i in 0..TILE {
+            sums[i] += a[i] as i16 - s[i] as i16;
+        }
+    }
+    for &a in &adds[both..] {
+        let a = tile(a);
+        for i in 0..TILE {
+            sums[i] += a[i] as i16;
+        }
+    }
+    for &s in &subs[both..] {
+        let s = tile(s);
+        for i in 0..TILE {
+            sums[i] -= s[i] as i16;
+        }
+    }
+    *acc = sums;
 }
 
 /// Hidden layer values seen from White and from Black, stored back to back.
@@ -667,7 +717,7 @@ impl Network {
             let mut out = BIG_MAGIC.to_vec();
             out.extend((self.hidden as u32).to_le_bytes());
             out.extend((crate::inputs::ROWS as u32).to_le_bytes());
-            out.extend([head.l2 as u8, L3 as u8, BIG_STACKS as u8, 0]);
+            out.extend([head.l2 as u8, L3 as u8, BIG_STACKS as u8, self.shift]);
             out.extend(self.feature_biases.iter().flat_map(|w| w.to_le_bytes()));
             out.extend(<i8 as Lane>::of(&self.big).iter().map(|&w| w as u8));
             out.extend(head.w2.iter().map(|&w| w as u8));
@@ -808,13 +858,15 @@ impl Network {
             panels: 1,
             pool: 1,
             big: Aligned::default(),
+            shift: 0,
         })
     }
 
     /// A Nova file with another magic, then the slow network: u32 slow, u32 neck, u32 gate (0 or
     /// 1), u32 scale (0 or 1), u32 length of the Nova part, and its numbers in `Tide`'s order.
     /// `SDNNUE20`: u32 neurons, u32 rows, a byte each for the first small layer, the second and
-    /// the stacks, a zero; i16 biases; i8 rows as numbered in `inputs.rs`, scale QA; then the small
+    /// the stacks, the piece rows' shift; i16 biases; i8 rows as numbered in `inputs.rs`, scale QA
+    /// (piece rows: QA >> shift); then the small
     /// layers as in `SDNNUE10`.
     fn from_big_bytes(data: &[u8]) -> Result<Self, String> {
         if data.len() < 20 {
@@ -823,7 +875,7 @@ impl Network {
         let hidden = u32::from_le_bytes(data[8..12].try_into().unwrap()) as usize;
         let rows = u32::from_le_bytes(data[12..16].try_into().unwrap()) as usize;
         let (l2, nb) = (data[16] as usize, BIG_STACKS);
-        if rows != crate::inputs::ROWS || data[17..20] != [L3 as u8, nb as u8, 0] {
+        if rows != crate::inputs::ROWS || data[17..19] != [L3 as u8, nb as u8] || data[19] > 3 {
             return Err("made for other inputs or layers".into());
         }
         if hidden == 0 || hidden > NOVA_MAX || !hidden.is_multiple_of(TILE) {
@@ -867,6 +919,7 @@ impl Network {
             panels: 1,
             pool: 1,
             big,
+            shift: data[19],
         })
     }
 
@@ -1052,6 +1105,7 @@ impl Network {
             panels,
             pool,
             big: Aligned::default(),
+            shift: 0,
         })
     }
 
@@ -1095,44 +1149,31 @@ impl Network {
         &<i8 as Lane>::of(&self.big)[f as usize * self.hidden..][..self.hidden]
     }
 
-    /// Adds and takes away rows of the v5 network. A row that goes is taken from one that comes while both
-    /// are bytes, which costs one instruction, and a block of neurons stays in registers until
-    /// every row has been through it.
-    fn join(&self, acc: &mut [i16], adds: &[u32], subs: &[u32]) {
+    /// Adds and takes away rows of the v5 network. A block of neurons stays in registers until
+    /// every row has been through it. Piece rows are summed first, since they count in steps.
+    fn join(&self, acc: &mut [i16], adds: &Rows, subs: &Rows) {
         let (acc, _) = acc[..self.hidden].as_chunks_mut::<TILE>();
-        let both = adds.len().min(subs.len());
         for (t, acc) in acc.iter_mut().enumerate() {
             let tile = |f: u32| -> &[i8; TILE] {
                 self.big_row(f)[t * TILE..].first_chunk().expect("rows are whole tiles")
             };
-            let mut sums = *acc;
-            for (&a, &s) in adds.iter().zip(subs) {
-                let (a, s) = (tile(a), tile(s));
+            if adds.pieces.1 + subs.pieces.1 > 0 {
+                let mut steps = [0i16; TILE];
+                add_tiles(&mut steps, adds.pieces.all(), subs.pieces.all(), tile);
                 for i in 0..TILE {
-                    sums[i] += a[i] as i16 - s[i] as i16;
+                    acc[i] += steps[i] << self.shift;
                 }
             }
-            for &a in &adds[both..] {
-                let a = tile(a);
-                for i in 0..TILE {
-                    sums[i] += a[i] as i16;
-                }
-            }
-            for &s in &subs[both..] {
-                let s = tile(s);
-                for i in 0..TILE {
-                    sums[i] -= s[i] as i16;
-                }
-            }
-            *acc = sums;
+            add_tiles(acc, adds.rest.all(), subs.rest.all(), tile);
         }
     }
 
     fn refresh_big(&self, board: &Board, view: Color, acc: &mut [i16]) {
-        let mut rows = Vec::with_capacity(128);
+        let (mut rows, mut lists) = (Vec::with_capacity(128), Lists::default());
         crate::inputs::list(board, view, &mut rows);
+        rows.into_iter().for_each(|x| lists.adds.push(x));
         acc.copy_from_slice(&self.feature_biases);
-        self.join(acc, &rows, &[]);
+        self.join(acc, &lists.adds, &lists.subs);
     }
 
     fn update_big(
@@ -1147,11 +1188,12 @@ impl Network {
         let Lists { change, adds, subs } = &mut *cache.lists;
         change.between(old, new);
         for view in Color::ALL {
-            (adds.1, subs.1) = (0, 0);
+            adds.clear();
+            subs.clear();
             let to = &mut next.0[view.idx() * h..][..h];
             if change.rows(old, new, view, |x| subs.push(x), |x| adds.push(x)) {
                 to.copy_from_slice(&prev.0[view.idx() * h..][..h]);
-                self.join(to, adds.all(), subs.all());
+                self.join(to, adds, subs);
             } else {
                 self.refresh_big(new, view, to);
             }
@@ -2076,6 +2118,7 @@ pub(crate) mod tests {
         };
         let mut net = Network {
             big: Aligned::default(),
+            shift: 0,
             hidden: 16,
             kings: KING_LAYOUT,
             feature_weights: v(FEATURES * king_buckets(&KING_LAYOUT) * 16, 40).into(),
@@ -2109,6 +2152,7 @@ pub(crate) mod tests {
         let none = [Vec::new(), Vec::new()];
         net.head = Some(Box::new(Head::new(w2, [b2, w3, b3], none, [w4, b4])));
         Network {
+            shift: 3,
             big: packed(&bytes).into(),
             feature_weights: Aligned::default(),
             kings: FLAT,
@@ -2245,6 +2289,7 @@ pub(crate) mod tests {
             panels: 1,
             pool: 1,
             big: Aligned::default(),
+            shift: 0,
         }
     }
 

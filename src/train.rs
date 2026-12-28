@@ -331,6 +331,7 @@ impl FloatNet {
                 .collect(),
             head: None,
             big: Default::default(),
+            shift: 0,
             tide: None,
             clash: Default::default(),
             steps: Vec::new(),
