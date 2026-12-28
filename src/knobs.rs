@@ -94,6 +94,20 @@ knobs! {
     q_stored = 0.0;
     q_evade = 0.0;
     q_delta = 1.0;
+    /// Positions once on the main line are reduced this much less, and not skipped as far above beta.
+    line = 0.0;
+    /// Passing the turn is tried only where a cutoff is expected (1).
+    null_cut = 0.0;
+    /// Plies more for a side in check.
+    check = 0.0;
+    /// A stored result against what is expected here must be this many plies deeper.
+    odd = 0.0;
+    /// The first window's share of the older one.
+    window = 1.0;
+    /// Weight of the quiet moves' history kept for each of the first four plies.
+    root = 0.0;
+    /// The least depth at which a move is tested for being the only good one.
+    single_from = 7.0;
 }
 
 /// The settings in use. Replaced ones are never freed: they are few, and searches may read them.

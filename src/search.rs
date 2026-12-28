@@ -24,6 +24,8 @@ const PLACES: usize = 12 * 64;
 const NO_PLACE: usize = usize::MAX;
 /// Pawn structures told apart by the quiet moves' history.
 const PAWN_SETS: usize = 1 << 10;
+/// Plies from the root that have a move history of their own.
+const FIRST: usize = 4;
 const CORRECTION_SIZE: usize = 1 << 14;
 const CORRECTION_MAX: i32 = 64 * 32;
 /// Correction tables: pawns, each side's other pieces, and the last two moves.
@@ -214,6 +216,8 @@ pub struct Searcher {
     follow: Vec<i16>,
     /// Quiet moves by pawn structure.
     pawns: Vec<i16>,
+    /// How quiet moves did at each of the first plies of this search.
+    first: Vec<i16>,
     /// How many nodes at each ply reached beta under the present parent.
     cuts: Vec<u32>,
     /// The move made at each ply, none for a null move.
@@ -337,6 +341,7 @@ impl Searcher {
             captures: vec![0; PLACES * 6],
             follow: filled(3 * PLACES * PLACES, 0),
             pawns: filled(PAWN_SETS * PLACES, 0),
+            first: filled(FIRST * PLACES, 0),
             cuts: vec![0; MAX_PLY + 2],
             made: vec![Move::NONE; MAX_PLY + 2],
             correction: vec![[0; 2]; CORRECTIONS * CORRECTION_SIZE],
@@ -389,6 +394,7 @@ impl Searcher {
         self.captures.fill(0);
         self.follow.fill(0);
         self.pawns.fill(0);
+        self.first.fill(0);
         self.correction.fill([0; 2]);
     }
 
@@ -421,6 +427,7 @@ impl Searcher {
             self.worth_counts.fill(WorthCounts::default());
         }
         self.tt.new_search();
+        self.first.fill(0);
         // In a timed search with tablebases, the tables pick the move outright,
         // unless the root moves are restricted.
         if limits.hard.is_some()
@@ -662,6 +669,7 @@ impl Searcher {
 
     fn aspiration(&mut self, board: &Board, depth: i32, prev: i32) -> i32 {
         let (mut delta, growth) = self.pruning.window();
+        delta = (delta as f32 * knobs().window) as i32;
         let (mut alpha, mut beta) =
             if depth >= 5 { (prev - delta, prev + delta) } else { (-INF, INF) };
         // Kept if a fail-low re-search is aborted before finding a move.
@@ -970,7 +978,10 @@ impl Searcher {
             pawns: (k.pawns > 0.0)
                 .then(|| self.pawns[Self::pawn_row(board)..].first_chunk())
                 .flatten(),
-            weights: [(k.old * 256.0) as i32, (k.pawns * 256.0) as i32],
+            first: (k.root > 0.0 && ply < FIRST)
+                .then(|| self.first[ply * PLACES..].first_chunk())
+                .flatten(),
+            weights: [(k.old * 256.0) as i32, (k.pawns * 256.0) as i32, (k.root * 256.0) as i32],
         }
     }
 
@@ -1021,8 +1032,8 @@ impl Searcher {
         self.pv[ply].clear();
         let in_check = board.in_check();
         let careful = self.careful || self.worth_mode == 6;
-        if in_check && careful {
-            depth += 1;
+        if in_check {
+            depth += if careful { 1 } else { knobs().check as i32 };
         }
         self.node_depth[ply] = depth;
         if depth <= 0 {
@@ -1066,7 +1077,9 @@ impl Searcher {
                 Bound::Upper => s <= alpha,
                 Bound::None => false,
             };
-            if !pv_node && usable && e.depth as i32 >= depth && board.halfmove < 90 {
+            // The other result than the one expected here asks for more proof.
+            let odd = if (s >= beta) == cut_node { 0 } else { knobs().odd as i32 };
+            if !pv_node && usable && e.depth as i32 >= depth + odd && board.halfmove < 90 {
                 let learn = knobs().stored;
                 if learn > 0.0 && s >= beta && e.mv.is_quiet() && !e.mv.is_none() {
                     self.reward(board, ply, e.mv, &[], depth, learn);
@@ -1075,6 +1088,7 @@ impl Searcher {
             }
         }
         let tt_move = entry.map_or(Move::NONE, |e| e.mv);
+        let main_line = pv_node || entry.is_some_and(|e| e.main_line);
 
         // Few pieces left: the tablebases know the result.
         if ply > 0 && excluded.is_none() {
@@ -1281,7 +1295,9 @@ impl Searcher {
         if !pv_node && !in_check && !is_mate(beta) && excluded.is_none() {
             // Margins widen with uncertainty: prune only when the score is trustworthy.
             let margin = bold(self.pruning.winning(depth - improving as i32, eval.uncertainty));
-            if self.pruning.reaches(depth - set.far_reach as i32, 0) && eval.score - margin >= beta
+            if self.pruning.reaches(depth - set.far_reach as i32, 0)
+                && eval.score - margin >= beta
+                && (set.line == 0.0 || !main_line)
             {
                 return beta + ((eval.score - beta) as f32 * set.keep) as i32;
             }
@@ -1297,6 +1313,7 @@ impl Searcher {
             if depth >= 3
                 && eval.score >= beta
                 && !last_was_null
+                && (cut_node || set.null_cut == 0.0)
                 && ply > 0
                 && board.has_pieces(board.stm)
             {
@@ -1460,6 +1477,9 @@ impl Searcher {
                 if exact {
                     r -= knobs.red_exact;
                 }
+                if main_line {
+                    r -= knobs.line;
+                }
                 if self.cuts[ply + 1] > 2 {
                     r += knobs.red_kids;
                 }
@@ -1595,7 +1615,10 @@ impl Searcher {
 
             let mut extension = 0;
             if let Some(e) = entry.filter(|_| {
-                m == tt_move && ply > 0 && depth >= 7 && (ply as i32) < 2 * self.root_depth
+                m == tt_move
+                    && ply > 0
+                    && depth >= if careful { 7 } else { knobs.single_from as i32 }
+                    && (ply as i32) < 2 * self.root_depth
             }) {
                 let s = from_tt(e.score as i32, ply);
                 let reliable = e.bound != Bound::Upper && e.depth as i32 >= depth - 3;
@@ -1750,7 +1773,7 @@ impl Searcher {
                 self.credit(ply - 1, (self.pruning.bonus(depth) as f32 * knobs.prior) as i32);
             }
         }
-        self.tt.put(board.hash, best_move, to_tt(best, ply), depth, bound);
+        self.tt.put_line(board.hash, best_move, to_tt(best, ply), depth, bound, main_line);
         let quiet_best = best_move.is_none() || best_move.is_quiet();
         let useful = match bound {
             Bound::Lower => best > static_score,
@@ -1801,6 +1824,10 @@ impl Searcher {
             let place = Self::place(board, q);
             let h = &mut self.pawns[pawns + place];
             *h = (*h as i32 + delta - *h as i32 * bonus / HISTORY_MAX) as i16;
+            if ply < FIRST {
+                let h = &mut self.first[ply * PLACES + place];
+                *h = (*h as i32 + delta - *h as i32 * bonus / HISTORY_MAX) as i16;
+            }
             for back in [1, 2, 4] {
                 if let Some(i) = self.follow_slot(ply, back, place) {
                     let h = self.follow[i] as i32;
@@ -1978,8 +2005,9 @@ struct QuietTables<'a> {
     follow: [Option<&'a [i16; PLACES]>; 2],
     old: Option<&'a [i16; PLACES]>,
     pawns: Option<&'a [i16; PLACES]>,
-    /// What the last two count, in 256ths.
-    weights: [i32; 2],
+    first: Option<&'a [i16; PLACES]>,
+    /// What the last three count, in 256ths.
+    weights: [i32; 3],
 }
 
 impl QuietTables<'_> {
@@ -1990,7 +2018,10 @@ impl QuietTables<'_> {
         self.plain[m.from().idx()][m.to().idx()]
             + after(self.follow[0])
             + after(self.follow[1])
-            + (after(self.old) * self.weights[0] + after(self.pawns) * self.weights[1]) / 256
+            + (after(self.old) * self.weights[0]
+                + after(self.pawns) * self.weights[1]
+                + after(self.first) * self.weights[2])
+                / 256
     }
 }
 
