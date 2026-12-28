@@ -90,7 +90,7 @@ def play(folder, net, minutes, plans):
         named(name, program)
     until, plans = time.time() + float(minutes) * 60, [p.split(":") for p in plans]
     size = lambda kind: 5 if kind == "equal" else 1
-    rows = [[(foe, kind, i) for i in range(int(pairs) // size(kind))] for foe, kind, pairs in plans]
+    rows = [[(foe, kind, i) for i in range(int(os.environ.get("FROM", 0)), int(pairs) // size(kind))] for foe, kind, pairs in plans]
     jobs, lock = iter([j for t in itertools.zip_longest(*rows) for j in t if j]), threading.Lock()
 
     def busy(core):
@@ -112,8 +112,12 @@ def play(folder, net, minutes, plans):
                 return
             foe, kind, i = job
             out = f"{folder}/{kind}-{foe}-{i:03}"
+            try:  # whoever makes this file plays the pair: several programs can share one list
+                with open(out + ".core", "x") as f:
+                    f.write(str(core))
+            except FileExistsError:
+                continue
             if not os.path.exists(out + ".txt"):
-                open(out + ".core", "w").write(str(core))
                 versus(core, net, foe, kind, size(kind), 1 + i * size(kind), out)
     threads = [threading.Thread(target=worker, args=(c,)) for c in CORES]
     [t.start() for t in threads]
