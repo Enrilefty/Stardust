@@ -1,5 +1,7 @@
 # Roadmap: toward 3600+ and full-strength Stockfish
 
+> Written before v5. Since 28 December 2026 all work is on v5 and the search tuned to it; the present state and next steps are in [NOTES.md](NOTES.md). The goal below stands; the plans for older networks and the move pruner have ended.
+
 The goal is to stand level with Stockfish at full strength. That is roughly a 400 Elo climb from where Stardust is today. Every item below is judged the same way: **a match at 60 s + 0.6 s with SPRT** (`scripts/quick.sh`), never by nodes per second, depth or training loss alone.
 
 ## Where we stand (December 2026)

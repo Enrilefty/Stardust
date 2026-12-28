@@ -256,6 +256,12 @@ So the search is a large part of the gap, and Stockfish's does not need its own 
 
 Moves are skipped by the depth they would really get, reductions apply from the second move and to captures, and the move history also knows the pawn structure and older moves. With hand-set numbers it is level with the present search on v5: +65 =63 −64 (+2 ± 31, 25,000 positions a move; one side failed to answer in game 193, cause not found). 35 settings are now being tuned together by games (`kaggle/spsa.py` on that branch).
 
+Four more ideas on top of it, 400 games on v5 after 4.3 billion positions: +134 =143 −123, **+9.6 ± 21.6**, not proven. The ideas: a stored result that ends a node also teaches the move order; the score correction looks at the opponent's last two moves; quiescence stands on stored scores; and it stops at the first quiet answer to a check that holds. They and four others are now tested at once: in each pair of games one side has a random half switched on, the other side the rest.
+
+**Speed.** Quiescence worked out v5's doubt value and dropped it, so 9% of evaluations were done twice. Kept now: the same searches (40 of 40), 3.6% fewer instructions on an M2 at 300,000 positions a search, but no gain on a PC (0.975 and 0.993 times the speed, within its noise). A store of past evaluations four times larger was 4% faster at 4 million positions on the M2 and slower in short searches; left as it is.
+
+**Clock.** In 100 games at 2 min + 1 s against ten rated engines, Stardust spent its time much like its opponents and had 31 seconds left at the end against their 25. Little is to be won there.
+
 The test of whether our own deeper search is a fair judge of picked moves used v3's network and was stopped unfinished when work moved to v5 alone. Until it is repeated on v5, search changes are judged by games.
 
 ## Speeding up the network update (28 December, no gain)

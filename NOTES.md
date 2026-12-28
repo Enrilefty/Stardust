@@ -1,0 +1,105 @@
+# Project notes
+
+Start here. This page says where Stardust stands, how it is built, what every training cost and gave, what we learned, and which file holds the details. It is kept up to date with every result; the diary at the end only grows.
+
+**Last updated:** 28 December 2026, 18:30 IST.
+
+## Where things are written down
+
+| Subject | File |
+|---|---|
+| The engine's network today (v5) and why it looks like this | [NETWORK-5.md](NETWORK-5.md) |
+| Every network and training experiment, failures included | [EXPERIMENTS.md](EXPERIMENTS.md) |
+| The search: comparisons with Stockfish, rules tried, the new search | [SEARCH.md](SEARCH.md) |
+| All money: plans, payments, what each bought | [SPENDING.md](SPENDING.md) |
+| What changed in the engine, by date | [CHANGELOG.md](CHANGELOG.md) |
+| Research on 35 other engines, and CCRL's conditions | [COMPETITIVE-ANALYSIS.md](COMPETITIVE-ANALYSIS.md), [LEARNINGS.md](LEARNINGS.md) |
+| Why games against Stockfish are lost | [LOSSES.md](LOSSES.md) |
+| Every branch and its result | [BRANCHES.md](BRANCHES.md) |
+| Map of the code, and the long history of tests | [AGENTS.md](AGENTS.md) |
+| How to train | [TRAINING.md](TRAINING.md) |
+| Papers | [PAPER.md](PAPER.md), [PAPER-2.md](PAPER-2.md) |
+| Raw match logs, games and training logs | [records/](records/README.md) |
+
+## Where we stand
+
+- **Released:** 2.0.0 (26 December 2026).
+- **Direction since 28 December: v5 only.** No more work on version 3 or version 4.
+- **Goal:** stand level with Stockfish at full strength. We submit to CCRL once Stardust is about top 20 in almost all of its settings.
+
+| Our own estimate on CCRL's scale | Rating | From |
+|---|---:|---|
+| v5 after 5 billion positions, 2 min + 1 s | 3594 (3566 to 3620) | 104 games, ten rated engines: +11 =73 −20 |
+| v5 after 2.5 billion, 2 min + 1 s | 3570 (3533 to 3607) | 100 games, the same engines: +13 =61 −26 |
+| Main with version 3's network, 40 moves a minute | 3510 ± 19 | 420 games, five rated engines |
+
+These are not CCRL ratings. The ranges cover chance only, not the choice of openings, the hardware or errors in the opponents' ratings. For scale, CCRL Blitz gives Stockfish 19 3793.
+
+## The architecture
+
+**The network (v5, about 152 MB).** Each side sees the board as its own.
+
+| Part | Size |
+|---|---|
+| Inputs | 150,210: pieces by king square and opposing material (90,112), which piece attacks or protects which (54,236), exchange verdicts (1,280), pawn pairs and passed pawns (1,584), whole material (2,998) |
+| First layer | 1,024 neurons a side, updated move by move, one byte a weight |
+| Then | products of pairs, 32 neurons, 32 neurons, in 32 versions chosen by piece count and queens |
+| Outputs | the score, and **how wrong the score may be** ("doubt") |
+
+**The search.** Alpha-beta in Rust with hand-written rules for what to skip and what to look at less deeply. The doubt output widens or narrows those rules. A new version tuned to v5 is on branch `search-5`: a move is skipped by the depth it would really get, and all its settings can be tuned together.
+
+**Older designs**, kept for the record: one layer of 1,024 neurons (2.0.0 and version 3), Nova ([ARCHITECTURE.md](ARCHITECTURE.md)), Doubletake, Mentor, the wide three-bit networks and the compact ones (version 4), and StarWanderer, a network that chose which moves to search. None of those tried beside the plain network beat it on a clock.
+
+## Trainings
+
+| When | Network | Where | Positions | Cost | Result |
+|---|---|---|---|---:|---|
+| December | Leela data, rounds 1 to 4 | Kaggle | several months of Leela games | free | +106.9 ± 28.0, +19.3 ± 10.5, +17.3 ± 9.8, then +5.8 ± 10.1 (not kept) |
+| December | Nova | rented 4-core machine, then Kaggle | 920 million | not known yet | set aside, never fairly compared |
+| 25 and 26 Dec | Basic (version 3) | RunPod, RTX 4090 | 2.0 billion prepared | $3.88 | +7.1 ± 11.8: no proven gain |
+| 25 and 26 Dec | Doubletake | the same | the same data | $2.22 | −20.0 ± 12.1 against Basic |
+| 25 and 26 Dec | Mentor | the same | the same data | about $2.21 | −45.5 ± 17.8 against Basic |
+| 27 Dec | 10,240 and 4,096 neurons, three-bit weights | RunPod, RTX 4090 | 1 billion each | $1.39 | too slow, and weaker at equal positions |
+| 27 and 28 Dec | Three compact networks (version 4) | RunPod, RTX 4090 | about 14 hours side by side | about $4.90 | weaker on a clock; ended |
+| 28 Dec, running | **v5** | the same machine | 8.2 of 10 billion at 18:19 IST | inside the same $9 | error on unseen positions 0.00539 at 0.8 billion, 0.00486 at 8.2 billion |
+| 28 and 29 Dec, planned | v5 goes on | the same machine | to 50 billion | about $6 more | the 10 and 50 billion copies are the fair comparison: those between are caught in mid-training |
+
+All positions and scores come from Leela Chess Zero's public data. Stockfish's evaluations are never used for training or tuning.
+
+## Money
+
+On 28 December at 18:25 IST: **$40.00 paid in, $22.29 spent, $17.71 left at RunPod.** Spent: $5.00 for the website and $17.29 for rented graphics cards. Everything on Kaggle is free. Details, plans and the rules before each payment are in [SPENDING.md](SPENDING.md).
+
+## What we have learned
+
+1. **Data moved strength more than shape.** Leela's positions gave +106.9 in one round; most new shapes lost.
+2. **Lower training error does not promise a stronger engine.** Only games decide.
+3. **A smaller search tree or a greater reported depth is not better play.** Several smaller trees lost.
+4. **Our search is a large part of the gap to Stockfish.** With the same network on both sides, 100 games each: −127 ± 40 on Stockfish's network and −160 ± 49 on ours.
+5. **Search rules must be tuned together.** Changed one at a time they mostly lose. Triumviratus reports the same, and gained more from rebuilding its search than from its new network.
+6. **Speed must be measured on a PC.** The Mac has misled us more than once, last on 28 December.
+7. **Small matches mislead.** A margin that includes zero is no gain, whatever the score says.
+
+## Running now
+
+| What | Where | Until |
+|---|---|---|
+| v5's training | RunPod | 10 billion about 19:15 IST, 50 billion about noon on 29 December |
+| 35 search settings tuned together by games, three runs | Kaggle, free | about 02:45 IST on 29 December |
+| Eight search ideas tested at once | the author's Mac, one core | about 21:20 IST |
+
+**Next:** join the tuned settings and the ideas that help; play the result against the present search on v5's 10 billion copy; then games on a clock at CCRL's speeds (2 min + 1 s, 40 moves in 15 minutes, 40 moves in 2 hours).
+
+## Diary
+
+### 28 December 2026
+- v5 trained past 8 billion positions. Its 2.5 and 5 billion copies played ten rated engines (table above).
+- The present search played Stockfish's on equal networks and lost both matches (lesson 4).
+- The new search was written. With hand-set numbers it is level with the present one: +65 =63 −64.
+- Four more ideas on top of it: +134 =143 −123, +10 ± 22, not proven.
+- v5's doubt was worked out twice for some positions and now is not: 3.6% fewer instructions on the Mac, no gain measured on a PC, the same moves.
+- Clock use at 2 min + 1 s is about the same as our opponents': 31 seconds left at the end against their 25.
+- Decided by the author: v5 only; training goes on to 50 billion.
+
+### Before that
+[CHANGELOG.md](CHANGELOG.md) has the engine's changes day by day, [EXPERIMENTS.md](EXPERIMENTS.md) the networks, and [BRANCHES.md](BRANCHES.md) every branch up to 26 December.

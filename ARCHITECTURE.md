@@ -1,5 +1,7 @@
 # Stardust's evaluator: the Nova architecture
 
+> An older design, kept for the record. The present network is v5: [NETWORK-5.md](NETWORK-5.md).
+
 The design for Stardust's next network (file format `SDNNUE05`), built on what the
 strongest engines converged on in 2026 ([LEARNINGS.md](LEARNINGS.md)) and on
 Stardust's own idea, a network that also predicts its own error. The current

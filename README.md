@@ -116,6 +116,7 @@ Open <http://localhost:8080> to play it in your browser. `cargo build --release`
 
 ## Learn more
 
+- [NOTES.md](NOTES.md): start here for where the project stands, the architecture, trainings, money and what we learned
 - [AGENTS.md](AGENTS.md): a map of the code
 - [TRAINING.md](TRAINING.md): train networks on Kaggle for free
 - [BRANCHES.md](BRANCHES.md): every branch, its result, and what they taught us together

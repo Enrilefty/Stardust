@@ -4,17 +4,17 @@ Money for Stardust comes from its community, so every payment is written down he
 
 ## Everything so far
 
-As of 28 December 2026, 01:52 IST. Training costs are from RunPod's own balance, the website's from the author.
+As of 28 December 2026, 18:25 IST. Training costs are from RunPod's own balance, the website's from the author.
 
 | For | Spent |
 |---|---:|
 | The website, stardustchess.online | $5.00 |
 | First three big trainings: Basic, Doubletake and Mentor (25 and 26 December) | $9.07 |
 | Test of the networks with three-bit weights, 10,240 and 4,096 neurons (27 December) | $1.39 |
-| Three compact networks, training now (27 and 28 December) | $0.98 so far, at most $9.00 |
-| **Total** | **$16.44 so far, at most $24.46 when the running training ends** |
+| Three compact networks (about $4.90), then v5 on the same machine, training now (27 and 28 December) | $6.83 so far, at most $15.00 |
+| **Total** | **$22.29 so far, at most $30.46 when the running training ends** |
 
-**Paid in: $40.00**, of which $5.00 for the website and $35.00 to RunPod ($10.00 and $25.00). **Left at RunPod: $23.56.** Not included: Nova's first training on a rented 4-core machine, whose cost is not known yet.
+**Paid in: $40.00**, of which $5.00 for the website and $35.00 to RunPod ($10.00 and $25.00). **Left at RunPod: $17.71.** Not included: Nova's first training on a rented 4-core machine, whose cost is not known yet.
 
 **The first run: $10.00 paid in, $9.07 of it used, $0.93 left** (RunPod's own balance, 26 December, 23:15 IST). All three trainings are finished, copied and checked. The machine was deleted the same evening, with the 2.0 billion prepared positions on its disk; preparing them again took 1.9 hours and $0.67 the first time.
 
@@ -25,7 +25,7 @@ As of 28 December 2026, 01:52 IST. Training costs are from RunPod's own balance,
 | December 2026 (the address is in use since 7 December) | Not noted | The website, stardustchess.online | not planned here | $5.00 | [stardustchess.online](https://stardustchess.online), where anyone can play Stardust in the browser. Entered on 28 December from the author's word |
 | 2026-12-25 | RunPod | Deposit for one RTX 4090 for about 20 hours: Basic, Doubletake and Mentor trained on the same data, Basic for longer | $10.00; about $9.20 of it used | $10.00 paid in; $9.07 used | Three rented machines had cards that could not compute (CUDA error 999) and were deleted within two minutes each; the fourth works, rented 25 December 21:52 IST |
 | 2026-12-27 | RunPod | Deposit; first use: the test of networks with three-bit weights, 10,240 and 4,096 neurons (plan below) | up to $10.00 of it for the test | $25.00 paid in; $1.39 used for the test | **Did not give a stronger engine.** The 10,240-neuron network lost to v3's at equal positions (−71 ± 39 Elo) and has 0.3 times Stockfish's speed. Its long training, planned at $3, and those of the two others were cancelled. It did show what training was missing ([EXPERIMENTS.md](EXPERIMENTS.md)) |
-| 2026-12-27 | RunPod | From the same deposit: three compact networks (plan below) | up to $9.00 | $0.98 by 28 December, 01:52 IST | Training until about midnight on 28 December. First games against v3's network that morning |
+| 2026-12-27 | RunPod | From the same deposit: three compact networks (plan below) | up to $9.00 | about $4.90 | Ended after about 14 hours for v5. **Did not give a stronger engine:** weaker than version 3 on a clock ([EXPERIMENTS.md](EXPERIMENTS.md)) |
 | 2026-12-28 | RunPod | From the same $9.00, on the same machine: the first training of the v5 network, to 10 billion positions (plan below). The three compact networks are paused for it after about 14 hours, about $4.90 | what is left of the $9.00, about $4.10 | not known yet | Decided by the author on 28 December |
 | 2026-12-28 | RunPod | From the same deposit, on the same machine: v5 trains on from 10 to 50 billion positions, with games at the clocks of CCRL Blitz and CCRL 40/15 against ten rated engines on its processor. A training step is 43% faster than before | about $6 more. The training ends at $15 for the machine in all, and the machine stops itself on 29 December, 17:30 IST | not known yet | Decided by the author on 28 December, to see how strength grows with training before any run of 100 or 200 billion |
 
