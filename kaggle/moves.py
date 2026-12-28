@@ -1,9 +1,9 @@
-"""Compares versions by the moves they pick, judged by a deep search (tools/regret.py on `search-lab`).
+"""Compares versions by the moves they pick, judged by a deep search (tools/regret.py).
 
     moves.py SPEC HOURS        # run by `launch.py moves`
 
 SPEC: first line `POSITIONS PICK_NODES JUDGE_NODES SEED BASE`, then a line a version: `name commit [nodes=N] [Option=Value,...]`.
-Versions are taken in order until the time left is needed for judging; the judge is `search-lab` as it is.
+Versions are taken in order until the time left is needed for judging; the judge is `main` as it is on that day.
 """
 import os, subprocess, sys, time
 
@@ -25,8 +25,8 @@ def build(ref):
     return built[ref]
 
 
-judge_engine, cores = build("search-lab"), os.cpu_count()
-tool = f"python3 {built['search-lab'].split('/target')[0]}/tools/regret.py"
+judge_engine, cores = build("main"), os.cpu_count()
+tool = f"python3 {built['main'].split('/target')[0]}/tools/regret.py"
 out = "/kaggle/working"
 sh(f"{tool} positions {judge_engine} --book sd/books/varied.txt --count {count} --seed {seed} --threads {cores} --out {out}/pos.txt")
 took, done = [], 0
