@@ -2,7 +2,7 @@
 
 Start here. This page says where Stardust stands, how it is built, what every training cost and gave, what we learned, and which file holds the details. It is kept up to date with every result; the diary at the end only grows.
 
-**Last updated:** 28 December 2026, 22:00 IST.
+**Last updated:** 28 December 2026, 21:30 IST.
 
 ## Where things are written down
 
@@ -88,7 +88,7 @@ On 28 December at 18:25 IST: **$40.00 paid in, $22.29 spent, $17.71 left at RunP
 |---|---|---|
 | v5's training | RunPod | 20 billion about 23:15 IST, then the slower 10 billion until about 03:30 IST on 29 December |
 | 35 search settings tuned together by games, three runs | Kaggle, free | about 02:45 IST on 29 December |
-| Eight structural search differences tested at once, on the 10 billion network | the author's Mac, one core | about 03:00 IST on 29 December |
+| Eight structural search differences tested at once, on the 10 billion network | the author's Mac, one core | about 02:30 IST on 29 December |
 
 **Next:** join the tuned settings and the ideas that help; play the result against the present search on v5's 10 billion copy; then games on a clock at CCRL's speeds (2 min + 1 s, 40 moves in 15 minutes, 40 moves in 2 hours).
 
