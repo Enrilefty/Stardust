@@ -91,7 +91,18 @@ def play(folder, net, minutes, plans):
     rows = [[(foe, kind, i) for i in range(int(pairs) // size(kind))] for foe, kind, pairs in plans]
     jobs, lock = iter([j for t in itertools.zip_longest(*rows) for j in t if j]), threading.Lock()
 
+    def busy(core):
+        """Whether a match from before still plays on this core."""
+        for p in glob.glob("/proc/[0-9]*/cmdline"):
+            try:
+                if b"\0versus\0" in open(p, "rb").read() and os.sched_getaffinity(int(p.split("/")[2])) == {core}:
+                    return True
+            except OSError:
+                pass
+
     def worker(core):
+        while busy(core):
+            time.sleep(3)
         while time.time() < until:
             with lock:
                 job = next(jobs, None)
