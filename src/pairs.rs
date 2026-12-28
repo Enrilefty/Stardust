@@ -128,6 +128,118 @@ pub fn list(board: &Board, view: Color, out: &mut Vec<u32>) {
     }
 }
 
+/// One piece attacking or protecting another, as the board has them.
+#[derive(Clone, Copy)]
+pub struct Pair {
+    by: u8,
+    from: u8,
+    on: u8,
+    to: u8,
+}
+
+impl Pair {
+    fn new(by: (Color, Kind), from: Square, on: (Color, Kind), to: Square) -> Self {
+        let piece = |(c, k): (Color, Kind)| (c.idx() * 5 + k.idx()) as u8;
+        Pair { by: piece(by), from: from.0, on: piece(on), to: to.0 }
+    }
+
+    /// The input this pair is for `view`, whose squares are turned by `flip`.
+    #[inline]
+    pub fn seen(self, view: Color, flip: u8) -> Option<u32> {
+        let side = |p: u8| if view == Color::White { p } else { (p + 5) % 10 } as usize;
+        number(side(self.by), (self.from ^ flip) as usize, side(self.on), (self.to ^ flip) as usize)
+    }
+}
+
+/// A list of pairs that never moves to the heap.
+pub struct Pairs {
+    items: [Pair; 256],
+    len: usize,
+}
+
+impl Default for Pairs {
+    fn default() -> Self {
+        Pairs { items: [Pair { by: 0, from: 0, on: 0, to: 0 }; 256], len: 0 }
+    }
+}
+
+impl Pairs {
+    #[inline]
+    fn push(&mut self, p: Pair) {
+        self.items[self.len] = p;
+        self.len += 1;
+    }
+    pub fn all(&self) -> &[Pair] {
+        &self.items[..self.len]
+    }
+}
+
+#[inline]
+fn reach(board: &Board, (c, k): (Color, Kind), from: Square, targets: Bitboard) -> Bitboard {
+    let all =
+        if k == Kind::Pawn { attacks::pawn(c, from) } else { attacks::piece(k, from, board.occ()) };
+    all & targets
+}
+
+/// The pairs that a move took away and those it made.
+pub fn changes(old: &Board, new: &Board, gone: &mut Pairs, come: &mut Pairs) {
+    let mut moved = 0;
+    for c in Color::ALL {
+        for k in Kind::ALL {
+            moved |= old.bb(c, k) ^ new.bb(c, k);
+        }
+    }
+    if moved == 0 {
+        return;
+    }
+    let targets = |b: &Board| b.occ() & !(b.bb(Color::White, Kind::King) | b.bb(Color::Black, Kind::King));
+    let (before, after) = (targets(old), targets(new));
+    let add = |board: &Board, by, from, squares, out: &mut Pairs| {
+        for to in Squares(squares) {
+            if let Some(on) = board.piece_at(to) {
+                out.push(Pair::new(by, from, on, to));
+            }
+        }
+    };
+    // Whatever stood or stands on a changed square changes all it attacks.
+    for from in Squares(moved & before) {
+        if let Some(by) = old.piece_at(from) {
+            add(old, by, from, reach(old, by, from, before), gone);
+        }
+    }
+    for from in Squares(moved & after) {
+        if let Some(by) = new.piece_at(from) {
+            add(new, by, from, reach(new, by, from, after), come);
+        }
+    }
+    // The others change only if they reach a changed square, before or after.
+    let mut near = 0;
+    for sq in Squares(moved) {
+        near |= old.attackers_to(sq, old.occ()) | new.attackers_to(sq, new.occ());
+    }
+    for from in Squares(near & !moved & before) {
+        if let Some(by) = old.piece_at(from) {
+            let (was, is) = (reach(old, by, from, before), reach(new, by, from, after));
+            let same = was & is & !moved;
+            add(old, by, from, was & !same, gone);
+            add(new, by, from, is & !same, come);
+        }
+    }
+}
+
+/// Every pair of a position.
+pub fn every(board: &Board, out: &mut Pairs) {
+    let targets = board.occ() & !(board.bb(Color::White, Kind::King) | board.bb(Color::Black, Kind::King));
+    for from in Squares(targets) {
+        let Some(by) = board.piece_at(from) else { continue };
+        for to in Squares(reach(board, by, from, targets)) {
+            if let Some(on) = board.piece_at(to) {
+                out.push(Pair::new(by, from, on, to));
+            }
+        }
+    }
+}
+
 /// Prints the sorted inputs of every position of a file, White's view then Black's, for comparing
 /// with the trainer.
 pub fn print(path: &str) -> Result<(), String> {
