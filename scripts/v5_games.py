@@ -10,7 +10,9 @@ import collections, glob, itertools, math, os, re, statistics as st, subprocess,
 
 BASE = "/workspace/games"
 CORES = [int(c) for c in os.environ.get("CORES", "8 10 12 13 14 15 16 17 18 19").split()]
-ENGINE = "/workspace/cost/target/release/stardust"
+# The 1 billion copy plays with befcdfb to the end; every later match with 4930665, the same searches but faster.
+SOURCE = "/workspace/cost" if sys.argv[2].rstrip("/").endswith(("/1b", "/1b-raw", "/early2")) else "/workspace/cost-4930665"
+ENGINE = SOURCE + "/target/release/stardust"
 FOES = {"v3net": (ENGINE, "/workspace/cost/nets/stardust.nnue"), "v4": (ENGINE, "/workspace/games/compact.nnue"),
         "v3": ("/workspace/v3src/target/release/stardust", None), "stockfish": ("/workspace/sf/src/stockfish", None)}
 KINDS = {"equal": (["--nodes", "30000"], "books/varied.txt"), "fast": (["--tc", "10+0.1"], "books/varied.txt"),
@@ -19,8 +21,9 @@ KINDS = {"equal": (["--nodes", "30000"], "books/varied.txt"), "fast": (["--tc", 
 
 def named(name, program):
     """The match program calls an engine by its file's name."""
-    path = f"{BASE}/bin/{name}"
-    os.makedirs(f"{BASE}/bin", exist_ok=True)
+    folder = f"{BASE}/bin" if SOURCE == "/workspace/cost" else f"{BASE}/bin-4930665"
+    path = f"{folder}/{name}"
+    os.makedirs(folder, exist_ok=True)
     if not os.path.islink(path):
         os.symlink(program, path)
     return path
@@ -34,7 +37,7 @@ def versus(core, net, foe, kind, pairs, seed, out):
         subprocess.run(["taskset", "-c", str(core), ENGINE, "versus", "--a", named("v5", ENGINE), "--a-options", f"EvalFile={net},{shared}",
                         "--b", named(foe, program), "--b-options", (f"EvalFile={other}," if other else "") + shared, "--threads", "1",
                         "--elo0", "0", "--elo1", "0.01", "--pairs", str(pairs), "--seed", str(seed), "--book", book, "--pgn", out + ".pgn", *limit],
-                       stdout=f, stderr=subprocess.STDOUT, env=dict(os.environ, STARDUST_SEARCH_LOG=out + ".log"), cwd="/workspace/cost")
+                       stdout=f, stderr=subprocess.STDOUT, env=dict(os.environ, STARDUST_SEARCH_LOG=out + ".log"), cwd=SOURCE)
     os.replace(out + ".part", out + ".txt")
 
 
@@ -98,7 +101,7 @@ def play(folder, net, minutes, plans):
     threads = [threading.Thread(target=worker, args=(c,)) for c in CORES]
     [t.start() for t in threads]
     [t.join() for t in threads]
-    print(time.strftime("%H:%M", time.gmtime()), folder, "\n" + report(folder), flush=True)
+    print(time.strftime("%H:%M", time.gmtime()), folder, "with", SOURCE, "\n" + report(folder), flush=True)
 
 
 if __name__ == "__main__":
