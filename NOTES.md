@@ -64,7 +64,7 @@ These are not CCRL ratings. The ranges cover chance only, not the choice of open
 | 27 Dec | 10,240 and 4,096 neurons, three-bit weights | RunPod, RTX 4090 | 1 billion each | $1.39 | too slow, and weaker at equal positions |
 | 27 and 28 Dec | Three compact networks (version 4) | RunPod, RTX 4090 | about 14 hours side by side | about $4.90 | weaker on a clock; ended |
 | 28 Dec | **v5** | the same machine | 10 billion, finished at 19:17 IST | inside the same $9 | error on unseen positions 0.00539 at 0.8 billion, 0.00486 at 5.2 billion, 0.00473 at 10 billion; 3633 on our CCRL Blitz estimate |
-| 28 to 30 Dec, running | v5 goes on | the same machine | finishes at 20 billion, then with smaller steps to 50 billion and on to 100 billion | planned: at most $22 for the machine | peak learning rate 0.0005 instead of 0.0014. Blitz games every 5 billion, 40/15 every 10 |
+| 28 to 30 Dec, running | v5 goes on | the same machine | finishes at 20 billion, then with smaller steps to 50 billion and on to 100 billion | planned: at most $22 for the machine | peak learning rate 0.0005 instead of 0.0014. Blitz games every 5 billion; 40/15 for now only at 30 billion (the author, 28 December, 23:55 IST: too long) |
 
 All positions and scores come from Leela Chess Zero's public data. Stockfish's evaluations are never used for training or tuning.
 
