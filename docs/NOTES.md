@@ -2,7 +2,7 @@
 
 Start here. This page says where Stardust stands, how it is built, what every training cost and gave, what we learned, and which file holds the details. It is kept up to date with every result; the diary at the end only grows.
 
-**Last updated:** 29 December 2026, late evening.
+**Last updated:** 30 December 2026, night.
 
 ## Where things are written down
 
@@ -34,6 +34,7 @@ Start here. This page says where Stardust stands, how it is built, what every tr
 | Our own estimate on CCRL's scale | Rating | From |
 |---|---:|---|
 | **v5 at 75 billion, in mid-training, 2 min + 1 s** | **3648** (3617 to 3678) | 100 games, the same engines: +20 =67 −13 |
+| **v5 at 75 billion, CCRL 40/2 (Chess960)** | **3872** (3834 to 3909) | 98 games, seven engines: +13 =59 −26 |
 | v5 at 60 billion, in mid-training, 2 min + 1 s | 3642 (3629 to 3655) | 600 games, the same engines: +114 =405 −81 |
 | **v5 at 50 billion, 2 min + 1 s** | **3639** (3624 to 3655) | 406 games, the same engines (+73 =284 −53 in 410) |
 | v5 at 40 billion, in mid-training, 2 min + 1 s | 3633 (3617 to 3650) | 360 games: +69 =234 −57 |
@@ -104,6 +105,11 @@ On 28 December at 23:38 IST: **$80.00 paid in, $24.20 spent, $55.80 left at RunP
 **Next:** v5's training and its tests against rated engines, with the present search; games at CCRL's speeds (2 min + 1 s; 40 moves in 15 minutes; 40 moves in 2 minutes, which is Chess960). Then single-processor speed and the clock, and the entry to CCRL.
 
 ## Diary
+
+### 30 December 2026
+- The author wants a small network trained in the hours the rented machine has left after 100 billion: 704 neurons a side, hidden layers of 16 and 32, about 200,000 inputs, saved so that it can learn on later. Limit for the machine: $25.
+- Built for it (branch `wide-inputs`): 49,840 more inputs, 200,050 in all. 41,440 say which second piece stands behind the first on a line of a bishop, rook or queen (pins, skewers, batteries); other engines have tried such inputs. 8,400 say which pieces a king stands beside. Engine, trainer and a separately written reference agree on thousands of positions. A quiet cost: the new inputs take about 18% of the speed, so the small network is so far about as fast as v5, not faster.
+- About 01:29 IST the rented machine started anew, most likely because a short test training used up its memory. v5 went on from a checkpoint two minutes old; twelve games were cut short and are left out.
 
 ### 29 December 2026
 - v5 reached 50 billion. In 1,000 direct games each at 30,000 positions a move against its 20 billion network: 30 billion +24 ± 13, 40 billion +28 ± 13, 50 billion +43 ± 13.
