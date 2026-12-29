@@ -151,13 +151,13 @@ def decode(rec, kings, rows):
     return own_b, opp_b, own, opp, bucket, score, result
 
 
-def rows_of(rec, kings, with_verdicts=True):
+def rows_of(rec, kings, with_verdicts=True, wide=False):
     """Every input of the big network for both sides at once: (rows, positions), ordered by position."""
     from pairs import PIECES, all_inputs
     own_b, opp_b, *_ = decode(rec, kings, PIECES)
     both = torch.cat([own_b, opp_b])
     place, at = (both != PIECES).nonzero(as_tuple=True)
-    rows, places = all_inputs(*squares_of(rec.long())[:3], with_verdicts)
+    rows, places = all_inputs(*squares_of(rec.long())[:3], with_verdicts, wide)
     rows, places = torch.cat([both[place, at], rows]), torch.cat([place, places])
     places, order = torch.sort(places.int())
     return rows[order], places.long()
@@ -308,7 +308,7 @@ class Nova(torch.nn.Module):
     """L1 (factorised king buckets) -> pairwise product -> per-bucket deep head
     with a skip connection, two outputs: score and its expected error."""
 
-    def __init__(self, hidden, kings, l4=0, clash=0, blocks=0, levels=0, panels=1, pool=1, mid=-1, pairs=False, verdicts=True):
+    def __init__(self, hidden, kings, l4=0, clash=0, blocks=0, levels=0, panels=1, pool=1, mid=-1, pairs=False, verdicts=True, wide=False):
         super().__init__()
         self.levels = levels  # first-layer weights are whole steps from -levels to levels (0: not limited)
         self.blocks = blocks  # layers in pairs that add to L3's values: clip(s + clip(U s + b) * (V s + c))
@@ -340,10 +340,11 @@ class Nova(torch.nn.Module):
         self.factor = torch.nn.Parameter((torch.rand(FEATURES + 1, hidden) - 0.5) * 0.2)
         self.fb = torch.nn.Parameter((torch.rand(hidden) - 0.5) * 0.1 + 0.25)
         if BIG:  # attack pairs, verdicts, pawns and material: all rows but the pieces
-            from pairs import ALL, PIECES
-            self.verdicts = verdicts
-            self.rest = torch.nn.Parameter(torch.zeros(ALL - PIECES, hidden))
-            self.layers += ("rows", ALL if verdicts else -ALL)
+            from pairs import ALL, PIECES, WIDE
+            self.verdicts, self.wide = verdicts, wide
+            count = WIDE if wide else ALL
+            self.rest = torch.nn.Parameter(torch.zeros(count - PIECES, hidden))
+            self.layers += ("rows", count if verdicts else -count)
         elif pairs:  # attack pairs (pairs.py): zero at first, so a network without them plays as before
             if levels:
                 raise SystemExit("--pairs needs --levels 0")
@@ -571,8 +572,10 @@ def load_big(net, path):
 
 def crowded(net):
     """How much of each table of the big network sits at the limit of its byte, and its largest weight, for the log."""
-    from pairs import MATERIAL, PASSED, PAWNS, PIECES, VERDICTS
-    ends = dict(attacks=(0, VERDICTS), verdicts=(VERDICTS, PAWNS), pawns=(PAWNS, PASSED), passed=(PASSED, MATERIAL), material=(MATERIAL, None))
+    from pairs import ALL, MATERIAL, PASSED, PAWNS, PIECES, VERDICTS
+    ends = dict(attacks=(0, VERDICTS), verdicts=(VERDICTS, PAWNS), pawns=(PAWNS, PASSED), passed=(PASSED, MATERIAL), material=(MATERIAL, ALL))
+    if net.wide:
+        ends["behind"] = (ALL, None)
     tables = {k: net.rest[max(a - PIECES, 0) : b and b - PIECES] for k, (a, b) in ends.items()}
     parts = [f"pieces {(net.merged().abs() > 126.5 * (1 << PIECE_SHIFT) / QA).float().mean():.3%}"]
     parts += [f"{k} {(t.abs() > 126.5 / QA).float().mean():.3%}" for k, t in tables.items()]
@@ -1083,7 +1086,7 @@ def loss_of(net, rec, kings, train=False):
             thought = thought * (w / w.mean())
         return thought.mean() if net.frozen else (per(gx, gu).mean() + thought.mean()) / 2
     if BIG:
-        x, u = net(own_b, opp_b, own, opp, bucket, rows_of(rec, kings, net.verdicts))
+        x, u = net(own_b, opp_b, own, opp, bucket, rows_of(rec, kings, net.verdicts, net.wide))
     elif hasattr(net, "pairs"):
         from pairs import attack_pairs
         x, u = net(own_b, opp_b, own, opp, bucket, attack_pairs(*squares_of(rec.long())[:3]))
@@ -1299,6 +1302,7 @@ def main():
     ap.add_argument("--pool", type=int, default=1, choices=[1, 4], help="nova with --levels 1 or 3: neighbouring products added up into one input of the next layer")
     ap.add_argument("--blocks", type=int, default=0, help="nova: gated residual blocks after the second hidden layer, two layers each")
     ap.add_argument("--pairs", action="store_true", help="nova: attack pairs as inputs, 54,236 of them (pairs.py)")
+    ap.add_argument("--wide", action="store_true", help="with --kings squares: 49,840 more inputs, pieces behind others and beside kings (src/behind.rs)")
     ap.add_argument("--no-verdicts", action="store_true", help="with --kings squares: without the inputs for lost and even pieces")
     ap.add_argument("--l4", type=int, default=0, help="nova: neurons in a third hidden layer (0: none)")
     ap.add_argument("--clash", type=int, default=0, choices=[0, 1, 2],
@@ -1489,7 +1493,7 @@ def main():
                    "scales" in args.writes, args.sees).to(dev)
         layers = net.layers
     else:
-        net = (Nova(args.hidden, layout, args.l4, args.clash, args.blocks, args.levels, args.panels, args.pool, args.mid, args.pairs, not args.no_verdicts) if NOVA else Net(args.hidden, layout, layers)).to(dev)
+        net = (Nova(args.hidden, layout, args.l4, args.clash, args.blocks, args.levels, args.panels, args.pool, args.mid, args.pairs, not args.no_verdicts, args.wide) if NOVA else Net(args.hidden, layout, layers)).to(dev)
     if args.init:
         (load_doubletake if double else load_nova if NOVA else load_network)(net, args.init)
     # A neuron of the next layer adds up all neurons it reads, so with more of them the same steps move it

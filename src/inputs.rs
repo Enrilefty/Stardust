@@ -12,6 +12,8 @@
 //! | 147,116 | 96 | Passed pawns: `side * 48 + square - 8` |
 //! | 147,212 | 2,998 | Material |
 //!
+//! A wide network has 49,840 more rows from 150,210 on, those of `behind.rs`: 200,050 in all.
+//!
 //! **Class** of a side: 2 if the opponent has a queen, plus 1 if its rooks count twice and its
 //! minor pieces once make 5 or more.
 //!
@@ -31,6 +33,7 @@
 //! of each side, `own sign * 54 + other sign`; then 2,916 `+ own pawns * 9 + other pawns`; and 2,997
 //! if each side has just one bishop and they stand on squares of different colours.
 use crate::attacks;
+use crate::behind;
 use crate::board::Board;
 use crate::nnue::{king_slot, mirrored};
 use crate::pairs;
@@ -43,6 +46,8 @@ pub const PAWNS: usize = VERDICTS + 1_280;
 pub const PASSED: usize = PAWNS + 1_488;
 pub const MATERIAL: usize = PASSED + 96;
 pub const ROWS: usize = MATERIAL + 2_998;
+/// The rows of a wide network.
+pub const WIDE: usize = ROWS + behind::ROWS;
 const DARK: Bitboard = 0xAA55_AA55_AA55_AA55;
 const NONE: u16 = u16::MAX;
 
@@ -131,6 +136,10 @@ type Mark = (u8, Color, Kind, u8);
 pub struct Change {
     gone: pairs::Pairs,
     come: pairs::Pairs,
+    /// The same for `behind`, of wide networks only.
+    wide: bool,
+    gone_behind: behind::Pairs,
+    come_behind: behind::Pairs,
     /// The boards `judged` belongs to, by their hash.
     keys: [u64; 2],
     judged: [[[Bitboard; 2]; 2]; 2],
@@ -144,7 +153,7 @@ pub struct Change {
 }
 
 impl Change {
-    pub fn between(&mut self, old: &Board, new: &Board) {
+    pub fn between(&mut self, old: &Board, new: &Board, wide: bool) {
         let same = |k| Color::ALL.into_iter().all(|c| old.bb(c, k) == new.bb(c, k));
         self.none = Kind::ALL.into_iter().all(same);
         if self.none {
@@ -153,6 +162,12 @@ impl Change {
         self.gone.clear();
         self.come.clear();
         pairs::changes(old, new, &mut self.gone, &mut self.come);
+        self.wide = wide;
+        if wide {
+            self.gone_behind.clear();
+            self.come_behind.clear();
+            behind::changes(old, new, &mut self.gone_behind, &mut self.come_behind);
+        }
         // The position before is usually the one after of the last update.
         let known = self.keys.iter().position(|&k| k == old.hash && k != 0);
         let was = known.map_or_else(|| verdicts(old), |i| self.judged[i]);
@@ -204,6 +219,10 @@ impl Change {
         let first = PAIRS as u32;
         self.gone.seen(view, f, first, &mut self.seen).iter().for_each(|&x| gone(x));
         self.come.seen(view, f, first, &mut self.seen).iter().for_each(|&x| come(x));
+        if self.wide {
+            self.gone_behind.seen(view, f, ROWS as u32, &mut gone);
+            self.come_behind.seen(view, f, ROWS as u32, &mut come);
+        }
         let (a, b) = (block(old, view), block(new, view));
         // In another block every piece has another row, so the changed ones are not enough.
         let mark = |block, &(table, c, k, sq): &Mark| match table {
@@ -316,7 +335,7 @@ fn material(board: &Board, view: Color, out: &mut impl FnMut(u32)) {
 }
 
 /// Every row that is on for `view`, table by table.
-pub fn list(board: &Board, view: Color, out: &mut Vec<u32>) {
+pub fn list(board: &Board, view: Color, wide: bool, out: &mut Vec<u32>) {
     let flip =
         if view == Color::White { 0 } else { 56 } ^ if mirrored(board, view) { 7 } else { 0 };
     pairs::list(board, view, out);
@@ -362,6 +381,11 @@ pub fn list(board: &Board, view: Color, out: &mut Vec<u32>) {
     if a.count_ones() == 1 && b.count_ones() == 1 && (a & DARK == 0) != (b & DARK == 0) {
         add(MATERIAL + 2_997);
     }
+    if wide {
+        let mut more = behind::Pairs::default();
+        behind::every(board, &mut more);
+        more.seen(view, flip as u8, ROWS as u32, |x| out.push(x));
+    }
 }
 
 fn boards(path: &str) -> Result<Vec<Board>, String> {
@@ -370,11 +394,11 @@ fn boards(path: &str) -> Result<Vec<Board>, String> {
 }
 
 /// Prints the sorted rows of every position of a file, White's view then Black's.
-pub fn print(path: &str) -> Result<(), String> {
+pub fn print(path: &str, wide: bool) -> Result<(), String> {
     let mut rows = Vec::new();
     for board in boards(path)? {
         let sides = Color::ALL.map(|view| {
-            list(&board, view, &mut rows);
+            list(&board, view, wide, &mut rows);
             rows.sort_unstable();
             rows.iter().map(u32::to_string).collect::<Vec<_>>().join(" ")
         });
@@ -385,14 +409,15 @@ pub fn print(path: &str) -> Result<(), String> {
 
 /// Rows on, and rows changed by a legal move, for each table; and how often each class comes up.
 pub fn measure(path: &str) -> Result<(), String> {
-    const FROM: [usize; 7] = [0, PAIRS, VERDICTS, PAWNS, PASSED, MATERIAL, ROWS];
+    const FROM: [usize; 9] =
+        [0, PAIRS, VERDICTS, PAWNS, PASSED, MATERIAL, ROWS, WIDE - 8_400, WIDE];
     let table = |f: u32| FROM.iter().rposition(|&x| x <= f as usize).unwrap_or(0);
-    let (mut on, mut changed, mut classes) = ([0; 7], [0; 7], [0; 4]);
+    let (mut on, mut changed, mut classes) = ([0; 9], [0; 9], [0; 4]);
     let (mut n, mut moves, mut moved_block) = (0, 0, 0);
     let (mut now, mut then) = (Vec::new(), Vec::new());
     for board in boards(path)? {
         for view in Color::ALL {
-            list(&board, view, &mut now);
+            list(&board, view, true, &mut now);
             now.iter().for_each(|&f| on[table(f)] += 1);
             classes[class(&board, view)] += 1;
             n += 1;
@@ -406,16 +431,25 @@ pub fn measure(path: &str) -> Result<(), String> {
                     moved_block += 1;
                     continue;
                 }
-                list(&next, view, &mut then);
+                list(&next, view, true, &mut then);
                 now.iter().filter(|f| !then.contains(f)).for_each(|&f| changed[table(f)] += 1);
                 then.iter().filter(|f| !now.contains(f)).for_each(|&f| changed[table(f)] += 1);
             }
         }
     }
     println!("{:14} {:>8} {:>8} {:>8}", "table", "rows", "on", "changed");
-    for (i, name) in ["pieces", "attack pairs", "verdicts", "pawn pairs", "passed", "material"]
-        .iter()
-        .enumerate()
+    for (i, name) in [
+        "pieces",
+        "attack pairs",
+        "verdicts",
+        "pawn pairs",
+        "passed",
+        "material",
+        "through",
+        "kings",
+    ]
+    .iter()
+    .enumerate()
     {
         let (a, b) = (on[i] as f64 / n as f64, changed[i] as f64 / (moves - moved_block) as f64);
         println!("{name:14} {:8} {a:8.2} {b:8.2}", FROM[i + 1] - FROM[i]);
@@ -436,7 +470,7 @@ mod tests {
     fn tables_have_the_sizes_they_claim() {
         assert_eq!(pairs::rows(), VERDICTS - PAIRS);
         assert_eq!(PAWN_PAIRS.iter().flatten().filter(|&&x| x != NONE).count(), PASSED - PAWNS);
-        assert_eq!(ROWS, 150_210);
+        assert_eq!((ROWS, WIDE), (150_210, 200_050));
     }
 
     #[test]
@@ -468,9 +502,9 @@ mod tests {
                 seed ^= seed << 17;
                 let old = board;
                 board.make_move(moves[seed as usize % moves.len()]);
-                change.between(&old, &board);
+                change.between(&old, &board, true);
                 for view in Color::ALL {
-                    list(&old, view, &mut rows);
+                    list(&old, view, true, &mut rows);
                     let (mut gone, mut come) = (Vec::new(), Vec::new());
                     if !change.rows(&old, &board, view, |x| gone.push(x), |x| come.push(x)) {
                         continue;
@@ -480,7 +514,7 @@ mod tests {
                         rows.swap_remove(at);
                     }
                     rows.extend(come);
-                    list(&board, view, &mut want);
+                    list(&board, view, true, &mut want);
                     rows.sort_unstable();
                     want.sort_unstable();
                     assert_eq!(rows, want, "{}", board.fen());
@@ -496,12 +530,12 @@ mod tests {
         let (a, b) = (Board::from_fen(a).unwrap(), Board::from_fen(b).unwrap());
         let (mut x, mut y) = (Vec::new(), Vec::new());
         for view in Color::ALL {
-            list(&a, view, &mut x);
-            list(&b, !view, &mut y);
+            list(&a, view, true, &mut x);
+            list(&b, !view, true, &mut y);
             x.sort_unstable();
             y.sort_unstable();
             assert_eq!(x, y);
-            assert!(x.windows(2).all(|w| w[0] < w[1]) && (x[x.len() - 1] as usize) < ROWS);
+            assert!(x.windows(2).all(|w| w[0] < w[1]) && (x[x.len() - 1] as usize) < WIDE);
         }
     }
 }

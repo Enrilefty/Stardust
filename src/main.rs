@@ -238,7 +238,10 @@ fn run(cmd: &str, o: &Options) -> CliResult {
         "attack-pairs" => stardust::pairs::measure(&o.text("positions", "books/varied.txt")),
         // The same for every input of the v5 network: src/inputs.rs.
         "inputs" => stardust::inputs::measure(&o.text("positions", "books/natural.txt")),
-        "inputs-list" => stardust::inputs::print(&o.text("positions", "books/natural.txt")),
+        "inputs-list" => stardust::inputs::print(
+            &o.text("positions", "books/natural.txt"),
+            o.text("wide", "no") == "yes",
+        ),
         "attack-pairs-list" => stardust::pairs::print(&o.text("positions", "books/varied.txt")),
         "nnue-eval" => {
             // Static evaluation of each FEN on standard input (`fen` or `fen|...`):

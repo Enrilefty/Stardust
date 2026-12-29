@@ -64,6 +64,7 @@ def attack_pairs(piece, empty, flip):
 
 # Every input of src/inputs.rs besides the pieces themselves (scripts/inputs.py is the reference).
 PIECES, VERDICTS, PAWNS, PASSED, MATERIAL, ALL = 90112, 144348, 145628, 147116, 147212, 150210
+WIDE = ALL + 49840  # with the rows of src/behind.rs (scripts/behind.py is the reference)
 KING = [(f, r) for f in (-1, 0, 1) for r in (-1, 0, 1) if f or r]
 _more = {}
 
@@ -103,22 +104,40 @@ def more_tables(device):
                 for t in reference.walk([step], s, False):
                     jumps[s, d] = t
         i, j = torch.triu_indices(16, 16, 1)
+        import behind
+
+        assert ALL + behind.ROWS == WIDE
+        beyond = torch.full((12, 64, 12, 64), WIDE, dtype=torch.int32)
+        at = torch.tensor(list(behind.NUMBER.keys()))
+        beyond[at[:, 0], at[:, 1], at[:, 2], at[:, 3]] = ALL + torch.tensor(list(behind.NUMBER.values()), dtype=torch.int32)
         _more[device] = {k: v.to(device) for k, v in dict(
-            reach=reach.flatten(), pair=pair.flatten(), rays=rays, ahead=ahead, up=up, jumps=jumps, i=i, j=j,
+            reach=reach.flatten(), pair=pair.flatten(), rays=rays, ahead=ahead, up=up, jumps=jumps, beyond=beyond.flatten(), i=i, j=j,
+            slides=torch.tensor([[k in (2, 4) and f * r != 0 or k in (3, 4) and f * r == 0 for f, r in LINES] for k in range(6)]),
             bits=torch.tensor([bit(s) for s in range(64)]), worth=torch.tensor([0, 1, 1, 2, 3, 9], dtype=torch.int8)).items()}
     return _more[device]
 
 
-def contacts(piece, empty):
-    """Every attack or protection on the board, kings included, as (position, from, to)."""
+def contacts(piece, empty, behind=False):
+    """Every attack or protection on the board, kings included, as (position, from, to). With `behind` also the
+    second pieces on the lines of bishops, rooks and queens."""
     t = more_tables(piece.device)
     full = ((~empty) * t["bits"]).sum(1)
     row, start = ((piece % 6 != 1) & ~empty).nonzero(as_tuple=True)
     line = t["rays"][start] & full[row].unsqueeze(1)
-    line = torch.where(t["up"], line & -line, line)  # at most 7 bits, so the exponent of a double is exact
-    end = torch.frexp(line.double().abs())[1].long() - 1
-    # The highest square alone is the sign bit; with other bits set below it, its line runs down from it.
-    end = torch.where(line < 0, 63, end)
+
+    def nearest(line):
+        line = torch.where(t["up"], line & -line, line)  # at most 7 bits, so the exponent of a double is exact
+        # The highest square alone is the sign bit; with other bits set below it, its line runs down from it.
+        return torch.where(line < 0, 63, torch.frexp(line.double().abs())[1].long() - 1)
+
+    end = nearest(line)
+    second = None
+    if behind:
+        kind = piece[row, start] % 6
+        ways = t["slides"][kind]
+        left = torch.where(ways & (line != 0), line & ~t["bits"][end.clamp(min=0)], 0)
+        n, d = (left != 0).nonzero(as_tuple=True)
+        second = row[n], start[n], nearest(left)[n, d]
     n, d = (line != 0).nonzero(as_tuple=True)
     row, start, end = row[n], start[n], end[n, d]
     keep = t["reach"][(piece[row, start] * 64 + start) * 64 + end]
@@ -126,7 +145,8 @@ def contacts(piece, empty):
     e = t["jumps"][s]
     hit = (e >= 0) & ~empty[r.unsqueeze(1), e.clamp(min=0)]
     n, d = hit.nonzero(as_tuple=True)
-    return torch.cat([row[keep], r[n]]), torch.cat([start[keep], s[n]]), torch.cat([end[keep], e[n, d]])
+    touch = torch.cat([row[keep], r[n]]), torch.cat([start[keep], s[n]]), torch.cat([end[keep], e[n, d]])
+    return (touch, second) if behind else touch
 
 
 def verdicts(piece, empty, touch):
@@ -144,7 +164,7 @@ def verdicts(piece, empty, touch):
     return (lost.long() + 2 * even.long()).view(-1, 64).masked_fill(empty | (piece % 6 == 5), 0)
 
 
-def all_inputs(piece, empty, flip, with_verdicts=True):
+def all_inputs(piece, empty, flip, with_verdicts=True, wide=False):
     """Everything but the pieces, for both sides at once: (rows, positions), the second side's positions after the first's."""
     size, device = len(piece), piece.device
     t, number = more_tables(device), tables(device)[0]
@@ -154,7 +174,13 @@ def all_inputs(piece, empty, flip, with_verdicts=True):
         rows.append(r.long())
         places.append(p)
 
-    touch = contacts(piece, empty)
+    touch = contacts(piece, empty, wide)
+    if wide:
+        touch, second = touch
+        crowned = piece[touch[0], touch[1]] % 6 == 5
+        second = [torch.cat([a, b[crowned]]) for a, b in zip(second, touch)]
+        wr, ws, we = second
+        wa, wt = piece[wr, ws], piece[wr, we]
     if with_verdicts:
         judged = verdicts(piece, empty, touch)
         jr, js = judged.nonzero(as_tuple=True)
@@ -195,6 +221,11 @@ def all_inputs(piece, empty, flip, with_verdicts=True):
         if with_verdicts:
             whose = ((jp >= 6) != bool(other)).long()
             add(VERDICTS + ((jv * 2 + whose) * 5 + jp % 6) * 64 + (js ^ turn(jr)), here + jr)
+        if wide:
+            turned, swap = turn(wr), 6 * other
+            n = t["beyond"][(((wa + swap) % 12 * 64 + (ws ^ turned)) * 12 + (wt + swap) % 12) * 64 + (we ^ turned)]
+            known = n < WIDE
+            add(n[known], here + wr[known])
         if other:  # the same pawns as the other side numbers them
             again = lambda p: ((p < 48).long() * 48) + (((p % 48 + 8) ^ turn(qr)) - 8)
             near = t["pair"][again(first) * 97 + again(second)]
@@ -220,17 +251,21 @@ if __name__ == "__main__":
     data = torch.from_numpy(data[np.random.default_rng(1).permutation(len(data))[:n]].copy())
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     piece, empty, flip = T.squares_of(data.long())[:3]
-    got = {v: [[] for _ in range(2 * n)] for v in (True, False)}
+    got = {v: [[] for _ in range(2 * n)] for v in (True, False, "wide")}
     for v in got:
-        for rows, places in (T.rows_of(data.to(dev), torch.arange(32, device=dev), v),):
+        for rows, places in (T.rows_of(data.to(dev), torch.arange(32, device=dev), bool(v), v == "wide"),):
             for r, p in zip(rows.tolist(), places.tolist()):
                 got[v][p].append(r)
-    total = longest = 0
+    total = longest = wide = most = 0
     for i in range(n):
         fen = "/".join("".join("1" if empty[i, r * 8 + f] else "PNBRQKpnbrqk"[piece[i, r * 8 + f]] for f in range(8)) for r in range(7, -1, -1))
         for other in (0, 1):
             want = second.inputs(fen, bool(other))
             assert sorted(got[True][other * n + i]) == want, (i, other, fen)
             assert sorted(got[False][other * n + i]) == [r for r in want if not VERDICTS <= r < PAWNS], (i, other, fen)
+            both = second.inputs(fen, bool(other), True)
+            assert sorted(got["wide"][other * n + i]) == both, (i, other, fen)
+            wide, most = wide + len(both), max(most, len(both))
             total, longest = total + len(want), max(longest, len(want))
-    print(f"{ALL} rows; {n} positions alike from both sides, with and without verdicts; {total / n / 2:.1f} on a side, at most {longest}")
+    print(f"{ALL} rows; {n} positions alike from both sides, with and without verdicts; {total / n / 2:.1f} on a side, at most {longest}; "
+          f"{WIDE} rows wide: {wide / n / 2:.1f}, at most {most}")

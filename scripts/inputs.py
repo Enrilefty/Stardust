@@ -3,12 +3,14 @@
 Compares both on the positions of a file:
     stardust inputs-list --positions FENS > LIST
     python3 scripts/inputs.py FENS LIST
+With `--wide yes` and a third argument `wide`: the rows of src/behind.rs too.
 """
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import attack_pairs as ap
+import behind
 
 PAIRS, VERDICTS, PAWNS, PASSED, MATERIAL, ROWS = 90112, 144348, 145628, 147116, 147212, 150210
 WORTH = [0, 1, 1, 2, 3]
@@ -47,7 +49,7 @@ def reaches(board, square):
     return ap.walk(ap.STEPS[kind + 1], square, kind > 1, board)
 
 
-def inputs(fen, black):
+def inputs(fen, black, wide=False):
     board = seen(fen, black)
     rows = [PAIRS + x for x in ap.inputs(fen, black)]
     king = next(s for s, p in board.items() if p == (0, 5))
@@ -88,6 +90,8 @@ def inputs(fen, black):
         a, b = (sum(divmod(b[0], 8)) % 2 for b in bishops)
         if a != b:
             rows.append(MATERIAL + 2997)
+    if wide:
+        rows += [ROWS + x for x in behind.inputs(board)]
     return sorted(rows)
 
 
@@ -95,6 +99,6 @@ if __name__ == "__main__":
     fens, engine = (open(p).read().splitlines() for p in sys.argv[1:3])
     assert len(fens) == len(engine) and len(PAWN_PAIR) == PASSED - PAWNS
     for fen, line in zip(fens, engine):
-        ours = [inputs(fen.split("|")[0], black) for black in (False, True)]
+        ours = [inputs(fen.split("|")[0], black, len(sys.argv) > 3) for black in (False, True)]
         assert ours == [[int(n) for n in side.split()] for side in line.split(";")], fen
-    print(f"{ROWS} inputs, {len(fens)} positions alike")
+    print(f"{ROWS + behind.ROWS * (len(sys.argv) > 3)} inputs, {len(fens)} positions alike")

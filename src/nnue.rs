@@ -221,6 +221,8 @@ pub const BIG_MAGIC: &[u8; 8] = b"SDNNUE20";
 const BIG_STACKS: usize = 32;
 /// Neurons a block of its rows is added up in.
 const TILE: usize = 128;
+/// The last neurons of a first layer that is not a multiple of `TILE` wide.
+const HALF_TILE: usize = TILE / 2;
 
 /// Which clipped values the pairwise products multiply. Every side has a low and a high half.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -593,7 +595,7 @@ pub fn nova_bucket(board: &Board) -> usize {
 
 /// Rows by number.
 #[derive(Clone)]
-struct List([u32; 256], usize);
+struct List([u32; 512], usize);
 
 impl List {
     #[inline]
@@ -611,7 +613,7 @@ struct Rows {
 
 impl Default for Rows {
     fn default() -> Self {
-        Rows { pieces: List([0; 256], 0), rest: List([0; 256], 0) }
+        Rows { pieces: List([0; 512], 0), rest: List([0; 512], 0) }
     }
 }
 
@@ -631,29 +633,29 @@ impl Rows {
 /// Adds and takes away one tile of each row. A row that goes is taken from one that comes while
 /// both are bytes, which costs one instruction.
 #[inline(always)]
-fn add_tiles<'a>(
-    acc: &mut [i16; TILE],
+fn add_tiles<'a, const N: usize>(
+    acc: &mut [i16; N],
     adds: &[u32],
     subs: &[u32],
-    tile: impl Fn(u32) -> &'a [i8; TILE],
+    tile: impl Fn(u32) -> &'a [i8; N],
 ) {
     let both = adds.len().min(subs.len());
     let mut sums = *acc;
     for (&a, &s) in adds.iter().zip(subs) {
         let (a, s) = (tile(a), tile(s));
-        for i in 0..TILE {
+        for i in 0..N {
             sums[i] += a[i] as i16 - s[i] as i16;
         }
     }
     for &a in &adds[both..] {
         let a = tile(a);
-        for i in 0..TILE {
+        for i in 0..N {
             sums[i] += a[i] as i16;
         }
     }
     for &s in &subs[both..] {
         let s = tile(s);
-        for i in 0..TILE {
+        for i in 0..N {
             sums[i] -= s[i] as i16;
         }
     }
@@ -716,7 +718,7 @@ impl Network {
         if let (false, Some(head)) = (self.big.is_empty(), &self.head) {
             let mut out = BIG_MAGIC.to_vec();
             out.extend((self.hidden as u32).to_le_bytes());
-            out.extend((crate::inputs::ROWS as u32).to_le_bytes());
+            out.extend(((<i8 as Lane>::of(&self.big).len() / self.hidden) as u32).to_le_bytes());
             out.extend([head.l2 as u8, L3 as u8, BIG_STACKS as u8, self.shift]);
             out.extend(self.feature_biases.iter().flat_map(|w| w.to_le_bytes()));
             out.extend(<i8 as Lane>::of(&self.big).iter().map(|&w| w as u8));
@@ -875,10 +877,11 @@ impl Network {
         let hidden = u32::from_le_bytes(data[8..12].try_into().unwrap()) as usize;
         let rows = u32::from_le_bytes(data[12..16].try_into().unwrap()) as usize;
         let (l2, nb) = (data[16] as usize, BIG_STACKS);
-        if rows != crate::inputs::ROWS || data[17..19] != [L3 as u8, nb as u8] || data[19] > 3 {
+        let known = [crate::inputs::ROWS, crate::inputs::WIDE].contains(&rows);
+        if !known || data[17..19] != [L3 as u8, nb as u8] || data[19] > 3 {
             return Err("made for other inputs or layers".into());
         }
-        if hidden == 0 || hidden > NOVA_MAX || !hidden.is_multiple_of(TILE) {
+        if hidden == 0 || hidden > NOVA_MAX || !hidden.is_multiple_of(HALF_TILE) {
             return Err("unsupported hidden size".into());
         }
         if l2 == 0 || l2 > MAX_L2 || !l2.is_multiple_of(L2) {
@@ -1149,20 +1152,41 @@ impl Network {
         &<i8 as Lane>::of(&self.big)[f as usize * self.hidden..][..self.hidden]
     }
 
+    /// Does the first layer have the rows of `behind.rs` too?
+    #[inline(always)]
+    fn wide(&self) -> bool {
+        <i8 as Lane>::of(&self.big).len() > crate::inputs::ROWS * self.hidden
+    }
+
     /// Adds and takes away rows of the v5 network. A block of neurons stays in registers until
     /// every row has been through it. Piece rows are summed first, since they count in steps.
     fn join(&self, from: &[i16], to: &mut [i16], adds: &Rows, subs: &Rows) {
-        let (to, _) = to[..self.hidden].as_chunks_mut::<TILE>();
-        let (from, _) = from[..self.hidden].as_chunks::<TILE>();
+        let done = self.hidden / TILE * TILE;
+        self.join_tiles::<TILE>(0..done, from, to, adds, subs);
+        self.join_tiles::<HALF_TILE>(done..self.hidden, from, to, adds, subs);
+    }
+
+    #[inline(always)]
+    fn join_tiles<const N: usize>(
+        &self,
+        part: std::ops::Range<usize>,
+        from: &[i16],
+        to: &mut [i16],
+        adds: &Rows,
+        subs: &Rows,
+    ) {
+        let start = part.start;
+        let (to, _) = to[part.clone()].as_chunks_mut::<N>();
+        let (from, _) = from[part].as_chunks::<N>();
         for (t, (to, from)) in to.iter_mut().zip(from).enumerate() {
             let mut acc = *from;
-            let tile = |f: u32| -> &[i8; TILE] {
-                self.big_row(f)[t * TILE..].first_chunk().expect("rows are whole tiles")
+            let tile = |f: u32| -> &[i8; N] {
+                self.big_row(f)[start + t * N..].first_chunk().expect("rows are whole tiles")
             };
             if adds.pieces.1 + subs.pieces.1 > 0 {
-                let mut steps = [0i16; TILE];
+                let mut steps = [0i16; N];
                 add_tiles(&mut steps, adds.pieces.all(), subs.pieces.all(), tile);
-                for i in 0..TILE {
+                for i in 0..N {
                     acc[i] += steps[i] << self.shift;
                 }
             }
@@ -1180,7 +1204,7 @@ impl Network {
 
     fn refresh_big(&self, board: &Board, view: Color, acc: &mut [i16]) {
         let (mut rows, mut lists) = (Vec::with_capacity(128), Lists::default());
-        crate::inputs::list(board, view, &mut rows);
+        crate::inputs::list(board, view, self.wide(), &mut rows);
         rows.into_iter().for_each(|x| lists.adds.push(x));
         self.join(&self.feature_biases, acc, &lists.adds, &lists.subs);
     }
@@ -1195,7 +1219,7 @@ impl Network {
     ) {
         let h = self.hidden;
         let Lists { change, adds, subs } = &mut *cache.lists;
-        change.between(old, new);
+        change.between(old, new, self.wide());
         for view in Color::ALL {
             adds.clear();
             subs.clear();
@@ -2155,11 +2179,9 @@ pub(crate) mod tests {
     }
 
     /// Its small layers are those of a random Nova network, given twice.
-    fn random_big() -> Network {
+    fn random_big(rows: usize, h: usize) -> Network {
         let mut rng = Rng(31);
-        let h = TILE;
-        let bytes: Vec<u8> =
-            (0..crate::inputs::ROWS * h).map(|_| (rng.below(41) as i8 - 20) as u8).collect();
+        let bytes: Vec<u8> = (0..rows * h).map(|_| (rng.below(41) as i8 - 20) as u8).collect();
         let mut net = random_clash(0, Clash::None, h);
         let old = net.head.take().unwrap();
         let twice = |v: &[f32]| [v, v].concat();
@@ -2179,12 +2201,18 @@ pub(crate) mod tests {
 
     #[test]
     fn big_files_round_trip_and_evaluate() {
-        check_nova_file(random_big());
+        check_nova_file(random_big(crate::inputs::ROWS, TILE));
+        check_nova_file(random_big(crate::inputs::WIDE, HALF_TILE * 3));
     }
 
     #[test]
     fn big_rows_follow_every_move() {
-        let (mut rng, net) = (Rng(33), random_big());
+        follow_moves(random_big(crate::inputs::ROWS, TILE));
+        follow_moves(random_big(crate::inputs::WIDE, HALF_TILE * 3));
+    }
+
+    fn follow_moves(net: Network) {
+        let mut rng = Rng(33);
         let mut cache = RefreshCache::default();
         for _ in 0..40 {
             let mut board = Board::startpos();
