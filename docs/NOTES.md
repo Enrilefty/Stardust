@@ -2,7 +2,7 @@
 
 Start here. This page says where Stardust stands, how it is built, what every training cost and gave, what we learned, and which file holds the details. It is kept up to date with every result; the diary at the end only grows.
 
-**Last updated:** 29 December 2026, 01:15 IST.
+**Last updated:** 29 December 2026, late evening.
 
 ## Where things are written down
 
@@ -28,10 +28,19 @@ Start here. This page says where Stardust stands, how it is built, what every tr
 - **Name on CCRL: Starbreaker.** Another engine there is already called Stardust.
 - **Licence:** GNU GPL, version 3, since 29 December 2026. Versions up to 2.0.0 were MIT. We still take no code or numbers from other engines.
 - **Direction since 28 December: v5 only.** No more work on version 3 or version 4.
-- **Goal:** stand level with Stockfish at full strength. We submit to CCRL once Stardust is about top 20 in almost all of its settings.
+- **Goal:** stand level with Stockfish at full strength.
+- **Decided on 29 December:** v5's training ends at 100 billion positions, unless that network is much stronger. v5 then goes to CCRL as **Starbreaker 5**, without waiting for the top 20, after work on its single-processor speed and its use of the clock in every format. After that, a new architecture.
 
 | Our own estimate on CCRL's scale | Rating | From |
 |---|---:|---|
+| **v5 at 75 billion, in mid-training, 2 min + 1 s** | **3648** (3617 to 3678) | 100 games, the same engines: +20 =67 −13 |
+| v5 at 60 billion, in mid-training, 2 min + 1 s | 3642 (3629 to 3655) | 600 games, the same engines: +114 =405 −81 |
+| **v5 at 50 billion, 2 min + 1 s** | **3639** (3624 to 3655) | 406 games, the same engines (+73 =284 −53 in 410) |
+| v5 at 40 billion, in mid-training, 2 min + 1 s | 3633 (3617 to 3650) | 360 games: +69 =234 −57 |
+| v5 at 30 billion, in mid-training, 2 min + 1 s | 3621 (3593 to 3648) | 100 games: +16 =68 −16 |
+| v5 at 25 billion, in mid-training, 2 min + 1 s | 3619 (3597 to 3638) | 240 games: +37 =165 −38 |
+| **v5 at 30 billion, 40 moves in 15 minutes** | **about 3575** (3524 to 3628) | 50 games, five engines: +12 =33 −5 |
+| **v5 at 60 billion, CCRL 40/2 (Chess960)** | **3832** (3786 to 3873) | 98 games, seven engines: +10 =56 −32. This list's scale is higher: its leader has 4116 |
 | v5 after 10 billion positions, 2 min + 1 s | 3624 (3598 to 3648) | 120 games, ten rated engines: +21 =79 −20 |
 | **v5 at 20 billion, 2 min + 1 s** | **3637** (3616 to 3656) | 240 games, the same engines: +44 =162 −34 |
 | v5 at 15.5 billion, in mid-training, 2 min + 1 s | 3612 (3591 to 3634) | 220 games, the same engines: +34 =147 −39. No gain over 10 billion in the games both played |
@@ -68,7 +77,7 @@ These are not CCRL ratings. The ranges cover chance only, not the choice of open
 | 27 Dec | 10,240 and 4,096 neurons, three-bit weights | RunPod, RTX 4090 | 1 billion each | $1.39 | too slow, and weaker at equal positions |
 | 27 and 28 Dec | Three compact networks (version 4) | RunPod, RTX 4090 | about 14 hours side by side | about $4.90 | weaker on a clock; ended |
 | 28 Dec | **v5** | the same machine | 10 billion, finished at 19:17 IST | inside the same $9 | error on unseen positions 0.00539 at 0.8 billion, 0.00486 at 5.2 billion, 0.00473 at 10 billion; 3624 on our CCRL Blitz estimate |
-| 28 to 30 Dec, running | v5 goes on | the same machine | finishes at 20 billion, then with smaller steps to 50 billion and on to 100 billion | planned: at most $22 for the machine | peak learning rate 0.0005 instead of 0.0014. Blitz games every 5 billion; 40/15 for now only at 30 billion (the author, 28 December, 23:55 IST: too long) |
+| 28 to 30 Dec, running | v5 goes on | the same machine | finished 50 billion at 11:17 IST on 29 December; 100 billion about 07:15 IST on 30 December | planned: at most $22 for the machine | peak learning rate 0.0005 instead of 0.0014. Error on unseen positions 0.00456 at 20 billion, 0.00439 at 50 billion, about 0.0046 from 50 to 77 billion with larger steps and new data. Games at 60, 75, 90 and 100 billion |
 
 All positions and scores come from Leela Chess Zero's public data. Stockfish's evaluations are never used for training or tuning.
 
@@ -90,13 +99,18 @@ On 28 December at 23:38 IST: **$80.00 paid in, $24.20 spent, $55.80 left at RunP
 
 | What | Where | Until |
 |---|---|---|
-| v5's training | RunPod | 20 billion about 23:15 IST, 50 billion about 11:00 IST on 29 December, 100 billion about 06:30 IST on 30 December |
+| v5's training | RunPod | 100 billion about 07:15 IST on 30 December; the machine stops itself at 13:30 IST |
 
-**Next:** v5's training and its tests against rated engines, with the present search; games at CCRL's speeds (2 min + 1 s, 40 moves in 15 minutes, 40 moves in 2 hours).
+**Next:** v5's training and its tests against rated engines, with the present search; games at CCRL's speeds (2 min + 1 s; 40 moves in 15 minutes; 40 moves in 2 minutes, which is Chess960). Then single-processor speed and the clock, and the entry to CCRL.
 
 ## Diary
 
 ### 29 December 2026
+- v5 reached 50 billion. In 1,000 direct games each at 30,000 positions a move against its 20 billion network: 30 billion +24 ± 13, 40 billion +28 ± 13, 50 billion +43 ± 13.
+- Against other engines the gain is much smaller: 3637 at 20 billion, 3639 at 50, 3642 at 60, 3648 at 75, all within each other's margins. Direct games between copies of one engine overstate progress.
+- The match program can referee Chess960, for CCRL's 40/2 list. v5 never trained on it; it is our weakest format.
+- Checked against CCRL's rules: same clocks, 256 MB, five-piece tables, no thinking on the opponent's time, openings of 6 to 10 moves. Not done: fitting the clock to CCRL's reference processor.
+- No win yet against Stockfish 19 at 2 min + 1 s: 153 draws, 113 losses.
 - The repository was tidied: notes moved to `docs/`, older ones to `docs/archive/`, scripts to `tools/`, match records to `docs/records/`. The two paper drafts became one paper, up to version 5. New README, issue forms and citation file.
 - StarWanderer's code and network were removed; Stardust plays the same moves. Its story is in [MOVE-PRUNER.md](archive/MOVE-PRUNER.md).
 - The issue list was renewed: 20 old issues closed with their reasons, 11 new ones about v5 and CCRL.
