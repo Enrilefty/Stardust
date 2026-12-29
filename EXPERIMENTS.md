@@ -173,6 +173,123 @@ Version 4 is the newest search with each network, played on 28 December beside t
 
 Together against Stockfish 19 at full strength: **+2 =16 −28** (22%). Together against the present network with the same search: +4 =20 −11. Far too few games to rank the three. At equal positions (30,000 a move, about 300 to 350 games each, half an hour earlier) they stood at −85 ± 26, −98 ± 25 and −92 ± 30 against the present network. Games: [records/v4/hour-3-formats.pgn](records/v4/hour-3-formats.pgn).
 
+**Two corrections, found on 28 December when these games were taken apart:**
+
+- **The two wins came from a lopsided opening.** The 46 games against Stockfish used only four openings, repeated for every network, and one of them is nearly won for White (Stockfish expects 93%). Both wins, and four draws, came from having White there; the six games with Black there were all lost. The opening book had been called level by our own engine.
+- **The engine on the rented machine had been built without AVX2,** the instructions the hidden layers are written for; Stockfish had all of them. The compact networks ran 20% to 35% slower than they should. Games at a fixed number of positions are not affected, nor are the matches on Kaggle, which are built with AVX2. The tests at 12 and 18 hours and at the end use the right build.
+
+### What went wrong in those games
+
+Stockfish 19 judged every position of the 46 games (250,000 positions each). It is the opponent's own judge, so this flatters Stockfish; about half of our 56 mistakes that were looked at again, longer, were no longer clear ones.
+
+| Moves while the game was open | Version 4 | Stockfish 19 |
+|---|---:|---:|
+| Expected score lost per 1,000 moves | 9.5 | 1.6 |
+| the same, first part (26 pieces or more) | 11.3 | 1.7 |
+| the same, middle | 10.2 | 1.7 |
+| the same, endgame (12 pieces or fewer) | 4.7 | 1.3 |
+| the same, quiet moves | 10.2 | 1.8 |
+| the same, captures | 5.9 | 0.5 |
+
+- **More depth rarely helps.** Of 30 confirmed mistakes, played again with the networks of 3.4 hours, our engine avoided 10 with 250,000 positions, 12 with a million and 11 with four million, 12 plies deeper on average.
+- **It sees trouble late.** In the 28 lost games its own score reached −1.5 a median of 8.5 moves after Stockfish's did.
+
+Both point at the evaluation, as the exchange of networks in [SEARCH.md](SEARCH.md) does.
+
+### After 10.4 hours of training
+
+The same networks seven hours later, 200 games a line at 30,000 positions a move, `books/varied.txt`:
+
+| Network | Against itself at 3.4 hours | Against v3's network (as first saved) | the same at 3.1 hours |
+|---|---:|---:|---:|
+| 1,024 → 16 → 32 | +24 ± 38 | −61 ± 34 | −85 ± 26 |
+| 1,024 → 32 → 32 | +38 ± 37 | −87 ± 34 | −98 ± 25 |
+| 704 → 16 → 32 | +21 ± 37 | −109 ± 40 | −92 ± 30 |
+
+All three together gained about +28 ± 21 on their earlier selves. Then 40 moves a minute against Stockfish 19 at full strength, with main's newest search (b9a39e0), the new thinking time (`clock-2`) and AVX2, on slow cores of an i5-14600KF beside the training, 126 finished games from 21 openings, none lost on time:
+
+| Network | Won, drawn, lost | Depth | Seconds a move | Positions a second | against Stockfish's speed |
+|---|---|---:|---:|---:|---:|
+| 1,024 → 16 → 32 | 1 13 28 | 27.9 | 1.44 | 608,000 | 0.95x |
+| 1,024 → 32 → 32 | 0 10 32 | 25.8 | 1.44 | 487,000 | 0.76x |
+| 704 → 16 → 32 | 0 11 31 | 27.9 | 1.43 | 730,000 | 1.14x |
+| Stockfish 19 | 91 34 1 | 27.8 | 1.56 | 639,000 | 1.0x |
+
+- **14% of the points, against 22% at 3.4 hours: mostly the openings.** Sorted by what Stockfish expects for our side at the start (1,000,000 positions):
+
+  | Start for version 4 | 3.4 hours: won, drawn, lost | 10.4 hours: won, drawn, lost |
+  |---|---|---|
+  | good (65% or more) | 2 4 0 | 1 9 5 |
+  | level | 0 12 22 (18%) | 0 25 71 (13%) |
+  | bad (35% or less) | 0 0 6 | 0 0 15 |
+
+  Every win so far began from a good start. From level openings 18% and 13% differ by less than their margins, and the older games were slower ones from three openings.
+- **Depth is not comparable between the engines.** Where the game was open, version 4 reached depth 23 to 25 with 560,000 to 800,000 positions, Stockfish depth 21 with 530,000; but Stockfish's longest lines went 36 plies deep, ours 32 to 34. Both ran at about 430,000 to 640,000 positions a second there: these are the processor's slow cores.
+- **On the processor's slow cores the speed lead over Stockfish is gone.** On a fast core of the same machine, in a short check during the training, the three were 1.5, 1.25 and 1.6 times as fast as Stockfish.
+- Stockfish spends more on its first five moves (1.80 s against 1.40) and up to 14 s on one move; version 4 never more than 6.4 s.
+- Games: [records/v4/hour-10-against-stockfish.pgn](records/v4/hour-10-against-stockfish.pgn); depth, positions, time and score of every move: `records/v4/hour-10-moves.tsv.gz`.
+
+### After 12 hours: better on positions, weaker in games
+
+Equal positions (30,000 a move), 800 games each, against version 3's network (an earlier copy, before the saving fault was fixed) in the same new search:
+
+| Network | After 3.1 hours | After 12 hours |
+|---|---|---|
+| 1,024 → 16 → 32 | −85 ± 26 | −70 ± 18 |
+| 1,024 → 32 → 32 | −98 ± 25 | −62 ± 17 |
+| 704 → 16 → 32 | −92 ± 30 | −106 ± 19 |
+
+On held-out positions the same networks judge **better** than version 3's (trainer's loss, lower is better; the positions from inside searches may overlap with their training data):
+
+| Network | Leela's positions | Inside searches |
+|---|---|---|
+| Version 3's | 0.002340 | 0.023528 |
+| 1,024 → 16 → 32 | 0.002253 | 0.010452 |
+| 1,024 → 32 → 32 | 0.002260 | 0.010358 |
+| 704 → 16 → 32 | 0.002303 | 0.011091 |
+
+We suspected the search: its margins are tuned to version 3's network, and the new scores are about 15% smaller, with a larger expected error. So 1,024 → 16 → 32 played itself with one or both corrected, 800 games each:
+
+| Correction | Elo |
+|---|---|
+| Scores × 1.18 | −12 ± 16 |
+| Expected error × 0.8 | +2 ± 15 |
+| Both | −16 ± 15 |
+
+**No correction helped, so this is not the explanation.** Uncorrected, against the main branch's network in the newest search: −85 ± 22 (400 games). Differences that remain: version 3's network has separate weights for eight king zones, which these three lack; it saw more positions; and its learning rate had come down, while theirs is still high.
+
+### More inputs: first measurements
+
+The next network gets inputs for attack pairs: which piece attacks or protects which, and from where to where, 54,236 in all. The trainer computes them on the graphics card from the existing data; they match a separate reference program on 4,000 positions, from both sides. Speed at 1,024 neurons, measured while three trainings shared the card, so only the ratios count:
+
+| Inputs | Positions a second |
+|---|---|
+| Pieces | 162,000 |
+| Pieces by king zone | 156,000 |
+| Pieces and attack pairs | 95,000 |
+| Pieces by king zone and attack pairs | 93,000 |
+
+`scripts/feed.py` (branch `more-inputs`) keeps a training supplied with new positions using little disk: about 477,000 a second beside the three trainings. The files it reads hold an estimated 30 billion usable positions. They are Leela Chess Zero games scored by Leela's BT6 and BT4 networks, published by xushawn on Hugging Face under the ODbL licence.
+
+### Thinking time: +10.7 ± 8.5
+
+Longer when the best move keeps changing, the score falls or other moves are hard to refute; shorter in decided games (branch `clock-2`). Against the old rules, same network and search, 40 moves a minute, 1,042 games: +143 =788 −111, none lost on time. The match was ended early for the test above, not because of its score. Not merged: it has to be repeated on another machine and at 60 s + 0.6 s.
+
+### The hidden layers on Intel and AMD
+
+With the processor's dot product (AVX-VNNI, one instruction for three; found when the engine starts to think) the same moves come faster. New against old speed, processor time, six runs each in turns, on a machine busy with training (95% margins):
+
+| Network | Slow core | Two fast cores |
+|---|---:|---:|
+| 1,024 → 16 → 32 | 1.15 ± 0.02 | 1.04 ± 0.01, 1.04 ± 0.07 |
+| 1,024 → 32 → 32 | 1.24 ± 0.03 | 1.05 ± 0.02, 1.03 ± 0.03 |
+
+A first version was 5% slower on fast cores, because its sums were kept in memory instead of registers. Branch `x86-speed`. The games after 12 hours use it.
+
+### A level opening book
+
+`books/natural.txt` was checked with Stockfish 19 (200,000 positions an opening): 713 of 1,000 lie between −40 and +60 centipawns for White, 63 are above +100 and 12 below −100. [books/level.txt](books/level.txt) holds the 713, from all 50 openings. Matches play each opening with both colours, so earlier results between two versions of our engine stay fair.
+
 ## 7. Everything before version 4
 
 Elo at 60 s + 0.6 s against the version of that day unless said otherwise. **A range that includes zero shows no gain.** The commits, benches and game counts are in [AGENTS.md](AGENTS.md); [BRANCHES.md](BRANCHES.md) lists all branches.

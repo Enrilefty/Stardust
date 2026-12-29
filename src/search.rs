@@ -1,7 +1,7 @@
 //! Iterative-deepening principal variation search.
 use crate::board::Board;
 use crate::clock::Instant;
-use crate::eval::{Eval, Evaluator, MAX_EVAL};
+use crate::eval::{Eval, Evaluator, MAX_EVAL, UNKNOWN};
 use crate::nnue::{Accumulator, RefreshCache, TideCache};
 use crate::pruning::{Context, Pruning, SCALE};
 use crate::tt::{Bound, Table};
@@ -25,9 +25,6 @@ const CORRECTION_SIZE: usize = 1 << 14;
 const CORRECTION_MAX: i32 = 64 * 32;
 /// Correction tables: pawns, each side's other pieces, and the last two moves.
 const CORRECTIONS: usize = 4;
-
-/// Marks a cached evaluation made without its uncertainty.
-const UNKNOWN: i32 = -1;
 
 /// Time kept in reserve per move, so lag does not cause a forfeit on time.
 pub const DEFAULT_MOVE_OVERHEAD_MS: u64 = 30;
@@ -764,12 +761,12 @@ impl Searcher {
             (key, e) if key == board.hash => e.score,
             _ => {
                 self.sync_accumulators(ply);
-                let score = self.evaluator.score(board, &self.acc[ply], &mut self.tide);
+                let e = self.evaluator.score(board, &self.acc[ply], &mut self.tide);
                 if let Some(sample) = &mut self.visited {
                     sample.add(board);
                 }
-                self.eval_cache[slot] = (board.hash, Eval { score, uncertainty: UNKNOWN });
-                score
+                self.eval_cache[slot] = (board.hash, e);
+                e.score
             }
         };
         self.adjust(board, ply, score)
@@ -1352,7 +1349,14 @@ impl Searcher {
         }
         let killers = self.killers[ply];
         let quiets = self.quiet_tables(board, ply);
-        let mut picker = Picker::new(&moves, |m| self.order(board, m, tt_move, &killers, &quiets));
+        // A piece that would be lost where it stands moves early, before quiet moves are skipped.
+        let hanging = if careful || in_check { 0 } else { board.hanging() };
+        let mut picker = Picker::new(&moves, |m| {
+            let order = self.order(board, m, tt_move, &killers, &quiets);
+            let flees = hanging & m.from().bb() != 0 && m.is_quiet() && order < 100_000;
+            order + if flees { 20_000 } else { 0 }
+        });
+        let mut skipped = false;
         let original_alpha = alpha;
         let (mut best, mut best_move) = (-INF, Move::NONE);
         let (mut tried, mut n_tried) = ([Move::NONE; 64], 0);
@@ -1375,23 +1379,28 @@ impl Searcher {
                 && self.worth_mode != 6
                 && !board.gives_check(m, checks.get_or_insert_with(|| board.check_info()))
             {
+                // Until some move holds the position, the answer to a threat may still be ahead.
+                let holds = careful || best >= eval.score - (SCALE * 50.0) as i32;
                 if quiet
                     && self.pruning.reaches(depth, 2)
-                    && (index as i32 * 5 > self.pruning.move_count(depth, improving) * count
+                    && (holds
+                        && index as i32 * 5 > self.pruning.move_count(depth, improving) * count
                         || !pv_node
                             && eval.score + bold(self.pruning.futility(depth, eval.uncertainty))
                                 <= alpha)
                 {
                     // Neither reason goes away, so every quiet move left goes at once,
                     // except those that give check.
+                    skipped = true;
                     if let Some(info) = &checks {
                         picker.retain(|m| !m.is_quiet() || board.gives_check(m, info));
                     }
                     continue;
                 }
-                if quiet && self.pruning.reaches(depth, 3) {
+                if quiet && holds && self.pruning.reaches(depth, 3) {
                     let h = self.quiet_history(board, m, ply);
                     if h < self.pruning.history(depth) {
+                        skipped = true;
                         continue;
                     }
                     history = Some(h);
@@ -1552,6 +1561,10 @@ impl Searcher {
             }
         }
 
+        // One of the skipped moves would probably have kept what the position is worth.
+        if !careful && skipped && best < original_alpha {
+            best = best.max(eval.score.min(original_alpha));
+        }
         // Only the excluded move was legal.
         if !excluded.is_none() {
             return if best == -INF { original_alpha } else { best };

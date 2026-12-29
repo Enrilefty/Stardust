@@ -37,6 +37,28 @@ Tested on 4,886 positions not in check, where version 3's evaluation can be comp
 
 Quiet checks, trapped pieces and single quiet threats gave nothing either (−0.04% to −0.11% over the score, first test without margins). So the verdicts stay and the rest is left out. Limits: a linear fit; positions where our test versions disagreed about the move; the attack pairs may already carry part of what the verdicts say, which only the training test can show.
 
+## Speed so far, and how weights are stored
+
+Same searches (40 of 40 alike), 50,000 positions each, Apple M2, zeros in the new rows, against the same weights without the new inputs (which also have 16 neurons in the first small layer instead of 32):
+
+| Version | Time |
+|---|---|
+| First version | x2.54 to x2.57 |
+| Rows fetched as soon as their numbers are known | **x2.26 to x2.29** |
+| Also keeping a sum for each block of piece rows | x2.31: no gain, left out |
+
+On 28 December the search for changed rows was rewritten: a move's changes are found once for both sides, pawn pairs only for pawns that changed, and attack numbers without branches. The same searches (40 of 40, 100,000 positions each, two runs) take **8% less time** than before it, measured on the M2 against the version in the last row. On a PC, finding and numbering the rows had cost more than adding them.
+
+On a PC (i5-14600KF, one fast core, the 1 billion network) that saves 4 to 8%. Asking the processor early for only the first line of a row, not all 16, saves a further 8% there (three runs: x0.919, 0.919, 0.923) and nothing on the M2 (x1.008, 0.992, 1.000), with the same searches.
+
+Also tried and left out: one update over several moves, passing over positions nobody asked for. It saves 0.3 to 1.1% if a position is worked out once a second line needs it, and costs 28 to 30% if it never is.
+
+The 32 neurons cost about x1.21 of this (measured on another trained network). In real searches an update touches 15.2 rows a side, not the 10.7 of an average legal move: captures are searched more often, and 10% of updates change the block of piece rows. With all new rows in cache it would still be x2.22, so what remains is arithmetic, not waiting for memory.
+
+Not worth building: guessing the score after a capture from the position before it plus the piece taken, to spare the network. Over 100 positions of 50,000 each the guess misses by 114 points on average; with a margin of 100 it would replace 3.9% of all network calls and be wrong about beta in 5.2% of those.
+
+Piece rows are stored in steps of 8 (header byte 19 = 3): 27 to 28% of the first-layer weights of our trained networks do not fit one byte at step 1. Scores change by 5.6 points rms with steps of 8, and by 172 with weights cut at one byte (networks not trained for either).
+
 ## Why 1,024 neurons and not more
 
 More inputs cost little: only the rows that change are read. More neurons make every row and every evaluation longer. Triumviratus measured −11% speed for 1,536 neurons and −20% for 2,048, against −7.5% for four times the piece rows. Stockfish went from 3,072 back to 1,024 when it added attack inputs.
