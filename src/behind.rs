@@ -93,22 +93,25 @@ pub fn rows() -> usize {
     TABLES.rows
 }
 
-/// The second piece on every line of a bishop, rook or queen.
+/// The second piece on every line of a bishop, rook or queen, and all squares up to it: nothing
+/// that happens elsewhere changes the first.
 #[inline]
-fn second(kind: Kind, from: Square, occ: Bitboard) -> Bitboard {
+fn second(kind: Kind, from: Square, occ: Bitboard) -> (Bitboard, Bitboard) {
     let first = attacks::piece(kind, from, occ) & occ;
-    attacks::piece(kind, from, occ ^ first) & (occ ^ first)
+    let seen = attacks::piece(kind, from, occ ^ first);
+    (seen & (occ ^ first), seen)
 }
 
 fn kings(board: &Board) -> Bitboard {
     board.bb(Color::White, Kind::King) | board.bb(Color::Black, Kind::King)
 }
 
-/// The squares of the pieces that this piece makes a pair with.
+/// The squares of the pieces that this piece makes a pair with, and those that decide it.
 #[inline]
-fn partners(board: &Board, kind: Kind, from: Square) -> Bitboard {
+fn partners(board: &Board, kind: Kind, from: Square) -> (Bitboard, Bitboard) {
     if kind == Kind::King {
-        attacks::king(from) & board.occ() & !kings(board)
+        let near = attacks::king(from);
+        (near & board.occ() & !kings(board), near)
     } else {
         second(kind, from, board.occ())
     }
@@ -153,13 +156,15 @@ impl Pairs {
         let t = &*TABLES;
         let turn = if view == Color::White { 0 } else { 6 };
         let side = |p: u8| (p as usize + turn) % PIECES;
+        // Which pairs have a number is hard to foresee, so nothing here depends on it.
+        let (mut rows, mut n) = ([0; 256], 0usize);
         for Pair([by, from, on, to]) in &self.items[..self.len] {
             let (from, to) = ((from ^ flip) as usize & 63, (to ^ flip) as usize & 63);
             let (row, is) = t.number(side(*by), from, side(*on), to);
-            if is {
-                out(first + row);
-            }
+            rows[n & 255] = first + row;
+            n += is as usize;
         }
+        rows[..n].iter().for_each(|&row| out(row));
     }
 }
 
@@ -169,7 +174,7 @@ const FAR: [Kind; 4] = [Kind::Bishop, Kind::Rook, Kind::Queen, Kind::King];
 pub fn every(board: &Board, out: &mut Pairs) {
     for (c, k) in Color::ALL.into_iter().flat_map(|c| FAR.map(|k| (c, k))) {
         for from in Squares(board.bb(c, k)) {
-            out.add(board, (c, k), from, partners(board, k, from));
+            out.add(board, (c, k), from, partners(board, k, from).0);
         }
     }
 }
@@ -183,18 +188,17 @@ pub fn changes(old: &Board, new: &Board, gone: &mut Pairs, come: &mut Pairs) {
     for (c, k) in Color::ALL.into_iter().flat_map(|c| FAR.map(|k| (c, k))) {
         let (was, is) = (old.bb(c, k), new.bb(c, k));
         for from in Squares(was & !is) {
-            gone.add(old, (c, k), from, partners(old, k, from));
+            gone.add(old, (c, k), from, partners(old, k, from).0);
         }
         for from in Squares(is & !was) {
-            come.add(new, (c, k), from, partners(new, k, from));
+            come.add(new, (c, k), from, partners(new, k, from).0);
         }
         for from in Squares(was & is) {
-            let near =
-                if k == Kind::King { attacks::king(from) } else { attacks::piece(k, from, 0) };
-            if near & moved == 0 {
+            let (a, decides) = partners(old, k, from);
+            if decides & moved == 0 {
                 continue;
             }
-            let (a, b) = (partners(old, k, from), partners(new, k, from));
+            let b = partners(new, k, from).0;
             let same = a & b & !moved;
             gone.add(old, (c, k), from, a & !same);
             come.add(new, (c, k), from, b & !same);
