@@ -33,14 +33,15 @@ until [ "$(ls "$SHARDS"/*.bin 2>/dev/null | wc -l)" -ge "${FIRST:-20}" ]; do
 done
 python3 kaggle/pairs.py "$WORK/checks/test.bin" 2000 > "$WORK/checks/inputs.txt" 2>&1 || stop "wrong inputs: $(tail -1 "$WORK/checks/inputs.txt")"
 say "$(tail -1 "$WORK/checks/inputs.txt")"
-say "about \$$(spent) spent so far; training $RUNS on $POSITIONS positions each"
+say "about \$$(spent) spent so far; training $RUNS on ${HOURS:+$HOURS hours, not }$POSITIONS positions each"
 # A tenth from inside searches: INSIDE names the first files (a twentieth of them is held out), INSIDE_MORE all others.
 extra=(); [ -n "${INSIDE:-}" ] && extra=(--extra "$(ls $INSIDE | paste -sd,)" --extra-watch "${INSIDE_MORE:-}" --extra-share 0.1)
+length=(--positions "$POSITIONS"); [ -n "${HOURS:-}" ] && length=(--hours "$HOURS")  # by the clock
 pids=()
 for n in $RUNS; do
   less=(); [ "$n" = plain ] && less=(--no-verdicts)
-  OMP_NUM_THREADS=2 python3 -u kaggle/train_gpu.py --arch nova --kings squares --hidden 1024 --l2 32 --l3 32 --lr "$LR" --batch "$BATCH" \
-    --watch "$SHARDS/*.bin" --test "$WORK/checks/test.bin" --positions "$POSITIONS" --keep-at "$KEEP_AT" --epoch-positions "$EPOCH" \
+  OMP_NUM_THREADS=2 python3 -u kaggle/train_gpu.py --arch nova --kings squares --hidden "${HIDDEN:-1024}" --l2 "${L2:-32}" --l3 32 ${MORE:-} --lr "$LR" --batch "$BATCH" \
+    --watch "$SHARDS/*.bin" --test "$WORK/checks/test.bin" "${length[@]}" --keep-at "$KEEP_AT" --epoch-positions "$EPOCH" \
     --patience 100000 --warmup "${WARMUP:-0}" "${extra[@]}" "${less[@]}" --out "$WORK/out/$n.nnue" >> "$WORK/out/$n.nnue.log" 2>&1 9>&- & pids+=($!)
 done
 bad=0

@@ -1603,10 +1603,9 @@ def main():
         for n, batch in enumerate(batches()):
             if timed and n % 100 == 0:
                 now = time.time()
-                if counted:  # for scripts/feed.py
-                    with open(args.out + ".learned.new", "w") as f:
-                        f.write(str(learned))
-                    os.replace(args.out + ".learned.new", args.out + ".learned")
+                with open(args.out + ".learned.new", "w") as f:  # for scripts/feed.py
+                    f.write(str(learned))
+                os.replace(args.out + ".learned.new", args.out + ".learned")
                 used += now - tick
                 tick = now
                 if progress() >= 1:
@@ -1631,7 +1630,7 @@ def main():
             steps += 1
             seen += len(batch)
             learned += len(batch)
-            if ema is not None and counted and marks and learned - len(batch) < marks[0] <= learned:
+            if ema is not None and timed and marks and learned - len(batch) < marks[0] <= learned:
                 swap_in_ema()
                 kept = f"{args.out.removesuffix('.nnue')}-{marks[0] / 1e9:g}b.nnue"
                 save(net, kept)
@@ -1653,7 +1652,7 @@ def main():
                 with torch.no_grad():
                     torch._foreach_lerp_(ema, [p.detach() for p in params], 1 - args.ema**EMA_EVERY)
         if timed:
-            used += time.time() - tick
+            tick, used = time.time(), used + time.time() - tick
         speed = seen / max(time.time() - start, 1e-9)
         loss = held_out_loss()
         if ema is not None:
@@ -1671,10 +1670,12 @@ def main():
             best, stale = loss, 0
         else:
             stale += 1
+        if timed and not counted:  # hours by the clock, the tests too
+            used += time.time() - tick
         save_all(epoch, loss, improved)
         lr = opt.param_groups[0]["lr"]
         print(f"epoch {epoch}: held-out loss {loss:.5f}, lr {lr:.6f}, "
-              f"{time.time() - start:.0f} s" + (f", {used / 3600:.2f} h, {learned / 1e9:.2f} of {args.positions / 1e9:g} billion positions" if counted else f", {used / 3600:.2f} h of {args.hours} used" if timed else "")
+              f"{time.time() - start:.0f} s" + (f", {used / 3600:.2f} h, {learned / 1e9:.2f} of {args.positions / 1e9:g} billion positions" if counted else f", {used / 3600:.2f} h of {args.hours} used, {learned / 1e9:.2f} billion positions" if timed else "")
               + f", {speed:,.0f} positions a second"
               + (", best so far" if improved else f", no better for {stale}"), flush=True)
         if NOVA:
