@@ -156,15 +156,13 @@ impl Pairs {
         let t = &*TABLES;
         let turn = if view == Color::White { 0 } else { 6 };
         let side = |p: u8| (p as usize + turn) % PIECES;
-        // Which pairs have a number is hard to foresee, so nothing here depends on it.
-        let (mut rows, mut n) = ([0; 256], 0usize);
         for Pair([by, from, on, to]) in &self.items[..self.len] {
             let (from, to) = ((from ^ flip) as usize & 63, (to ^ flip) as usize & 63);
             let (row, is) = t.number(side(*by), from, side(*on), to);
-            rows[n & 255] = first + row;
-            n += is as usize;
+            if is {
+                out(first + row);
+            }
         }
-        rows[..n].iter().for_each(|&row| out(row));
     }
 }
 
