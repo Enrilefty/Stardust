@@ -9,6 +9,14 @@ Results and games of the Kaggle runs whose output we kept, collected on 27 Decem
 - `*-report.txt`: how good the picked moves are, judged by a deeper search (`tools/regret.py`).
 - `ladder*.txt`: positions needed for each depth next to Stockfish (`tools/ladder.py`).
 
+- `v5/`: version 5 and the small network of 30 December, written by `tools/record_v5.py`:
+  - `results.csv`: every match by network, format and opponent: wins, draws, losses, average depth, time a move and speed of both sides, losses on time.
+  - `ratings.csv`: our estimated ratings with their 95% ranges.
+  - `training.csv`: error on unseen positions and learning rate after every epoch.
+  - `*.pgn.gz`: all games. The name gives the folder and the format.
+
+  Folders called `ten-20b` are the 20 billion network against rated engines, `50b-20b` one v5 network against an older one, `small-5b-games` the small network; `ten` is 2.5 billion, `1b` and `1h` the first hours. Formats: `blitz` 2 min + 1 s, `long` 40 moves in 15 minutes, `two` 40 moves in 2 minutes in Chess960, `ccrl` 40 moves a minute, `fast` 10 s + 0.1 s, `equal` 30,000 positions a move. A few games cut short by a restart are left out. Moves and speeds were measured with many games running on the processor.
+
 ## Matches between versions
 
 60 s + 0.6 s, one thread. Wins/draws/losses are for the first version. **A range that includes zero shows no difference.** "Finished" means the statistical test stopped the match, which overstates a gain somewhat; "time limit" means the 12 hours ran out; "last score in the log" may not be the final score.

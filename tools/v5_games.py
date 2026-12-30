@@ -16,14 +16,19 @@ ENGINE = os.environ.get("ENGINE", SOURCE + "/target/release/stardust")
 BIN = f"{BASE}/bin-{os.path.basename(ENGINE if 'ENGINE' in os.environ else SOURCE)}"
 FOES = {"v3net": (ENGINE, "/workspace/cost/nets/stardust.nnue"), "v4": (ENGINE, "/workspace/games/compact.nnue"),
         "v3": ("/workspace/v3src/target/release/stardust", None), "stockfish": ("/workspace/sf/src/stockfish", None)}
+# Always known by name, so that finished games can be counted anywhere.
+FOES.update({n: (f"/workspace/foes/{n}", None) for n in ("Reckless_0.9", "Berserk_13", "Viridithas_15", "Berserk_9", "Velvet_7.3", "Stockfish_11",
+                                                           "Koivisto_6", "Marvin_6.3", "Rice_7")})
 # Other engines: every program in /workspace/foes is called by its file's name.
 FOES.update({os.path.basename(p): (p, None) for p in sorted(glob.glob("/workspace/foes/*")) if os.path.isfile(p)})
 # Other v5 networks in the same engine: RIVALS="v5-10b=/path/net.nnue ..."
 FOES.update({n: (ENGINE, p) for n, p in (r.split("=", 1) for r in os.environ.get("RIVALS", "").split())})
+REFEREE = os.environ.get("REFEREE", ENGINE)  # the match program, which must know Chess960 for `two`
 KINDS = {"equal": (["--nodes", "30000"], "books/varied.txt"), "fast": (["--tc", "10+0.1"], "books/varied.txt"),
          "slow": (["--tc", "60+0.6"], "books/varied.txt"), "ccrl": (["--tc", "40/60"], "books/natural.txt"),
          "blitz": (["--tc", "120+1"], "books/natural.txt"),
-         "long": (["--tc", "40/900"], "books/natural.txt")}  # CCRL Blitz, 2 minutes and 1 second a move, and CCRL 40/15
+         "long": (["--tc", "40/900"], "books/natural.txt"),
+         "two": (["--tc", "40/120"], "books/chess960.txt")}  # CCRL 40/2, which is Chess960; and CCRL Blitz, 2 minutes and 1 second a move, and CCRL 40/15
 
 
 def named(name, program):
@@ -37,11 +42,13 @@ def named(name, program):
 
 def versus(core, net, foe, kind, pairs, seed, out):
     limit, book = KINDS[kind]
-    shared = "Threads=1,Hash=" + ("256,SyzygyPath=/workspace/tb" if kind in ("ccrl", "blitz", "long") else "64" if kind != "equal" else "16")
+    shared = "Threads=1,Hash=" + ("256,SyzygyPath=/workspace/tb" if kind in ("ccrl", "blitz", "long", "two") else "64" if kind != "equal" else "16")
     program, other = FOES[foe]
+    referee = REFEREE if kind == "two" else ENGINE  # the match program that knows Chess960; v5 itself is the same program as ever
+    shared += ",UCI_Chess960=true" if kind == "two" else ""
     with open(out + ".part", "w") as f:
-        subprocess.run(["taskset", "-c", str(core), ENGINE, "versus", "--a", named("v5", ENGINE), "--a-options", f"EvalFile={net},{shared}",
-                        "--b", named(foe, program), "--b-options", (f"EvalFile={other}," if other else "") + shared, "--threads", "1",
+        subprocess.run(["taskset", "-c", str(core), referee, "versus", "--a", named("v5", ENGINE), "--a-options", f"EvalFile={net},{shared}",
+                        "--b", named(foe, program), "--b-options", (f"EvalFile={other}," if other else "") + ("OwnBook=false," if foe in ("Marvin_6.3", "Koivisto_6") else "") + shared, "--threads", "1",
                         "--elo0", "0", "--elo1", "0.01", "--pairs", str(pairs), "--seed", str(seed), "--book", book, "--pgn", out + ".pgn", *limit],
                        stdout=f, stderr=subprocess.STDOUT, env=dict(os.environ, STARDUST_SEARCH_LOG=out + ".log"), cwd=SOURCE)
     os.replace(out + ".part", out + ".txt")

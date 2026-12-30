@@ -84,7 +84,7 @@ impl UciEngine {
     }
 
     fn best(&mut self, g: &Record, limit: Limit) -> Result<(Move, Option<Score>), String> {
-        let moves: Vec<String> = g.moves.iter().map(|m| m.uci(false)).collect();
+        let moves: Vec<String> = g.moves.iter().map(|m| m.uci(g.board.chess960)).collect();
         self.send(&format!("position fen {} moves {}", g.start.fen(), moves.join(" ")))?;
         self.send(&match limit {
             Limit::Time(ms) => format!("go movetime {ms}"),

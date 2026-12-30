@@ -20,7 +20,7 @@ Start here. This page says where Stardust stands, how it is built, what every tr
 | Every test up to 27 December | [HISTORY.md](HISTORY.md) |
 | How to train | [TRAINING.md](TRAINING.md) |
 | The paper, and its two earlier drafts | [PAPER.md](../PAPER.md), [first](archive/PAPER-DRAFT-1.md), [second](archive/PAPER-DRAFT-2.md) |
-| Raw match logs, games and training logs | [records/](records/README.md) |
+| Every game, match statistic and training curve | [records/](records/README.md), version 5's in [records/v5](records/v5) |
 
 ## Where we stand
 
@@ -41,7 +41,7 @@ Start here. This page says where Stardust stands, how it is built, what every tr
 | v5 at 75 billion, 40 moves in 15 minutes | 3514 (3470 to 3557) | 48 games against the three strongest engines only: +2 =31 −15 |
 | v5 at 75 billion, CCRL 40/2 (Chess960) | 3872 (3834 to 3909) | 98 games: +13 =59 −26 |
 | v5 at 60 billion, in mid-training, 2 min + 1 s | 3642 (3629 to 3655) | 600 games, the same engines: +114 =405 −81 |
-| **v5 at 50 billion, 2 min + 1 s** | **3639** (3624 to 3655) | 406 games, the same engines (+73 =284 −53 in 410) |
+| **v5 at 50 billion, 2 min + 1 s** | **3643** (3627 to 3657) | 440 games, the same engines: +80 =305 −55 |
 | v5 at 40 billion, in mid-training, 2 min + 1 s | 3633 (3617 to 3650) | 360 games: +69 =234 −57 |
 | v5 at 30 billion, in mid-training, 2 min + 1 s | 3621 (3593 to 3648) | 100 games: +16 =68 −16 |
 | v5 at 25 billion, in mid-training, 2 min + 1 s | 3619 (3597 to 3638) | 240 games: +37 =165 −38 |

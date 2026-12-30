@@ -11,6 +11,8 @@ What changed in the engine, newest first. Elo is from matches at 60 s + 0.6 s ag
 - Released for Windows and Linux as [**Starbreaker 5.0**](https://github.com/farilyaz/Stardust/releases/tag/starbreaker-5.0), the name for the CCRL lists. The install script still installs 2.0.0.
 - The engine can also read 49,840 more inputs, for an experimental small network in training: which piece stands behind another on a line, and which pieces a king stands beside.
 - Version 5's training code is in `kaggle/` and `tools/`.
+- `versus` can referee Chess960: lines in a book that start with `960` are Chess960 positions, and `books/chess960.txt` has all 960 starts. Same moves.
+- All games, match statistics and training curves of version 5 are in [docs/records/v5](docs/records/v5).
 
 ### 2026-12-29
 

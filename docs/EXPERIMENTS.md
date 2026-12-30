@@ -6,6 +6,8 @@ Every network shape and training idea we have tried, what came out, and why we t
 
 ## v5 while it trains (28 December 2026)
 
+Every match with its depth and speed, every rating, all games and the training curve are in [records/v5](records/v5).
+
 The v5 network ([design](NETWORK-5.md)) trains on one RTX 4090 towards 10 billion Leela positions at about 500,000 a second. Its copies are tested on the slow cores and two fast cores of the same machine, one game to a core, both engines of a game on that core.
 
 **Against v3's network, both in the new search.** Equal positions means 30,000 a move.
@@ -108,7 +110,7 @@ With more games the earlier networks stand at 3598 (3570 to 3624, 124 games, 5 b
 | 25 billion | 3619 | 3597 to 3638 | 240 | +37 =165 −38 | |
 | 30 billion | 3621 | 3593 to 3648 | 100 | +16 =68 −16 | |
 | 40 billion | 3633 | 3617 to 3650 | 360 | +69 =234 −57 | |
-| 50 billion, finished | 3639 | 3624 to 3655 | 410 | +73 =284 −53 | 0.00439 |
+| 50 billion, finished | 3643 | 3627 to 3657 | 440 | +80 =305 −55 | 0.00439 |
 | 60 billion | 3642 | 3629 to 3655 | 600 | +114 =405 −81 | |
 | 75 billion | 3640 | 3618 to 3664 | 160 | +29 =110 −21 | |
 | 90 billion | 3638 | 3622 to 3654 | 380 | +64 =269 −47 | |

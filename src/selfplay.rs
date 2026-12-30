@@ -43,7 +43,15 @@ fn play_line(line: &str) -> Result<Board, String> {
 pub fn load_book(path: &str) -> Result<Vec<Board>, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     let lines = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'));
-    let book = lines.map(play_line).collect::<Result<Vec<_>, _>>()?;
+    let one = |line: &str| match line.strip_prefix("960 ") {
+        // A Chess960 start: castling is always written as king takes rook, also from ordinary squares.
+        Some(fen) => Board::from_fen(fen).map(|mut b| {
+            b.chess960 = true;
+            b
+        }),
+        None => play_line(line),
+    };
+    let book = lines.map(one).collect::<Result<Vec<_>, _>>()?;
     if book.is_empty() {
         return Err(format!("{path}: no openings"));
     }
