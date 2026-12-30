@@ -84,7 +84,7 @@ These are not CCRL ratings. The ranges cover chance only, not the choice of open
 | 27 and 28 Dec | Three compact networks (version 4) | RunPod, RTX 4090 | about 14 hours side by side | about $4.90 | weaker on a clock; ended |
 | 28 Dec | **v5** | the same machine | 10 billion, finished at 19:17 IST | inside the same $9 | error on unseen positions 0.00539 at 0.8 billion, 0.00486 at 5.2 billion, 0.00473 at 10 billion; 3624 on our CCRL Blitz estimate |
 | 28 to 30 Dec | v5 goes on, to 100 billion | the same machine | 50 billion at 11:17 IST on 29 December, 100 billion at 07:34 IST on 30 December | inside about $23.60 for the machine | error on unseen positions 0.00456 at 20 billion, 0.00439 at 50 billion, 0.00447 at 100 billion; 3655 (3624 to 3689) on our CCRL Blitz estimate |
-| 30 Dec, running | Small network: 704 neurons a side, layers of 16 and 32, 200,050 inputs | the same machine | 4.0 billion at 09:00 IST, about 16 billion expected at 13:05 IST | the same | error 0.00521 at 4.0 billion, with large steps still; v5 had 0.00539 at 0.8 and 0.00486 at 5.2 billion. Blitz games follow |
+| 30 Dec, running | Small network: 704 neurons a side, layers of 16 and 32, 200,050 inputs | the same machine | 4.0 billion at 09:00 IST, 30 billion is the aim | the same | error 0.00521 at 4.0 billion, with large steps still; v5 had 0.00539 at 0.8 and 0.00486 at 5.2 billion. Blitz games follow |
 
 All positions and scores come from Leela Chess Zero's public data. Stockfish's evaluations are never used for training or tuning.
 
@@ -106,7 +106,7 @@ On 30 December at 09:00 IST: **$80.00 paid in; about $36.10 spent on Stardust**,
 
 | What | Where | Until |
 |---|---|---|
-| The small network's training and its games | RunPod | the machine stops itself at 13:30 IST on 30 December |
+| The small network's training and its games | RunPod | the machine stops itself at 17:15 IST on 30 December |
 
 **Next:** single-processor speed and the clock, the entry to CCRL, then research for a new architecture.
 
@@ -117,6 +117,7 @@ On 30 December at 09:00 IST: **$80.00 paid in; about $36.10 spent on Stardust**,
 - **First win of v5 against Stockfish 19 at 2 min + 1 s**: with White, 92 moves. The opening from the book already favoured White by about 0.9 pawns, so it is a real win but one from a good start.
 - Its error on unseen positions, 0.00447, is a little above the 0.00439 at 50 billion. The likely reason is the newer and older Leela games that joined at 50 billion, while the test positions are of the first kind; not proven.
 - Looking back, the run was changed often: a target of 10, 20, 50 and then 100 billion, step sizes raised again after each, new data in the middle. That may have cost strength. The next network gets one planned run with one decay.
+- The small network at 5 billion positions: 3601 (3566 to 3638) in blitz, +15 =65 −20 in 100 games; v5 had 3598 at 5 billion. The author wants it trained on to 30 billion, without raising the learning rate again: from 13.3 billion on, one smooth curve from 0.000135 down. No 40/15 games for now; blitz at 10, 15, 20, 25 and 30 billion.
 - v5's code is in `main`, and Starbreaker 5.0 is released for Windows and Linux. Its tag has no `v` in front, because such tags start the ordinary release build, which has version 3's network.
 - The author wants a small network trained in the hours the rented machine has left after 100 billion: 704 neurons a side, hidden layers of 16 and 32, about 200,000 inputs, saved so that it can learn on later. Limit for the machine: $25.
 - Built for it (branch `wide-inputs`): 49,840 more inputs, 200,050 in all. 41,440 say which second piece stands behind the first on a line of a bishop, rook or queen (pins, skewers, batteries); other engines have tried such inputs. 8,400 say which pieces a king stands beside. Engine, trainer and a separately written reference agree on thousands of positions. A quiet cost: the new inputs take about 18% of the speed, so the small network is so far about as fast as v5, not faster.
