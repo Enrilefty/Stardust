@@ -34,7 +34,7 @@ Start here. This page says where Stardust stands, how it is built, what every tr
 | Our own estimate on CCRL's scale | Rating | From |
 |---|---:|---|
 | **v5 at 100 billion, finished, 2 min + 1 s** | **3655** (3624 to 3689) | 100 games, ten rated engines: +22 =65 −13 |
-| **v5 at 100 billion, CCRL 40/2 (Chess960)** | **3913** (3845 to 3973) so far | the first 40 of 98 games, seven engines |
+| **v5 at 100 billion, CCRL 40/2 (Chess960)** | **3850** (3800 to 3898) | 98 games, seven engines: +13 =54 −31. No better than at 75 billion |
 | v5 at 90 billion, in mid-training, 2 min + 1 s | 3638 (3622 to 3654) | 380 games: +64 =269 −47 |
 | v5 at 90 billion, CCRL 40/2 (Chess960) | 3872 (3823 to 3920) | 98 games: +15 =55 −28 |
 | v5 at 75 billion, in mid-training, 2 min + 1 s | 3640 (3618 to 3664) | 160 games: +29 =110 −21 |
@@ -106,7 +106,7 @@ On 30 December at 09:00 IST: **$80.00 paid in; about $36.10 spent on Stardust**,
 
 | What | Where | Until |
 |---|---|---|
-| The small network's training, then its games; v5's last 40/2 games | RunPod | the machine stops itself at 13:30 IST on 30 December |
+| The small network's training and its games | RunPod | the machine stops itself at 13:30 IST on 30 December |
 
 **Next:** single-processor speed and the clock, the entry to CCRL, then research for a new architecture.
 
