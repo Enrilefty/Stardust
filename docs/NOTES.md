@@ -85,6 +85,7 @@ These are not CCRL ratings. The ranges cover chance only, not the choice of open
 | 28 Dec | **v5** | the same machine | 10 billion, finished at 19:17 IST | inside the same $9 | error on unseen positions 0.00539 at 0.8 billion, 0.00486 at 5.2 billion, 0.00473 at 10 billion; 3624 on our CCRL Blitz estimate |
 | 28 to 30 Dec | v5 goes on, to 100 billion | the same machine | 50 billion at 11:17 IST on 29 December, 100 billion at 07:34 IST on 30 December | inside about $23.60 for the machine | error on unseen positions 0.00456 at 20 billion, 0.00439 at 50 billion, 0.00447 at 100 billion; 3655 (3624 to 3689) on our CCRL Blitz estimate |
 | 30 Dec, running | Small network: 704 neurons a side, layers of 16 and 32, 200,050 inputs | the same machine | 4.0 billion at 09:00 IST, 30 billion is the aim | the same | error 0.00521 at 4.0 billion, with large steps still; v5 had 0.00539 at 0.8 and 0.00486 at 5.2 billion. Blitz games follow |
+| 30 Dec, queued | Wide network: 2,048 neurons a side, layers of 16, 32 and 32, 99,292 inputs | the same machine | starts by itself after the small network; 30 billion is the aim | the same | branch `wide-2048`. File about 205 MB; CCRL's pages for 40/15, Blitz and 40/2 name no limit for a network's size |
 
 All positions and scores come from Leela Chess Zero's public data. Stockfish's evaluations are never used for training or tuning.
 
@@ -106,7 +107,7 @@ On 30 December at 09:00 IST: **$80.00 paid in; about $36.10 spent on Stardust**,
 
 | What | Where | Until |
 |---|---|---|
-| The small network's training and its games | RunPod | the machine stops itself at 19:45 IST on 30 December |
+| The small network's training and its games, then the wide network's | RunPod | the machine stops itself at 14:30 IST on 31 December |
 
 **Next:** single-processor speed and the clock, the entry to CCRL, then research for a new architecture.
 
@@ -122,6 +123,8 @@ On 30 December at 09:00 IST: **$80.00 paid in; about $36.10 spent on Stardust**,
 - The author wants a small network trained in the hours the rented machine has left after 100 billion: 704 neurons a side, hidden layers of 16 and 32, about 200,000 inputs, saved so that it can learn on later. Limit for the machine: $25.
 - Built for it (branch `wide-inputs`): 49,840 more inputs, 200,050 in all. 41,440 say which second piece stands behind the first on a line of a bishop, rook or queen (pins, skewers, batteries); other engines have tried such inputs. 8,400 say which pieces a king stands beside. Engine, trainer and a separately written reference agree on thousands of positions. A quiet cost: the new inputs take about 18% of the speed, so the small network is so far about as fast as v5, not faster.
 - About 01:29 IST the rented machine started anew, most likely because a short test training used up its memory. v5 went on from a checkpoint two minutes old; twelve games were cut short and are left out.
+- The author wants a wide network next: 2,048 neurons with Stockfish's kind of inputs (pieces and attack pairs only) and one more hidden layer than v5, to 30 billion positions, started and tested without anyone present. Built on branch `wide-2048`; queued behind the small network.
+- Small network at 20 billion against v5 at 20 billion: +204 =211 -185 at 30,000 nodes a move (+11 ± 17), and +0 =65 -7 after 72 of 80 blitz games (-34 ± 23). It judges about as well and does worse on a clock.
 
 ### 29 December 2026
 - v5 reached 50 billion. In 1,000 direct games each at 30,000 positions a move against its 20 billion network: 30 billion +24 ± 13, 40 billion +28 ± 13, 50 billion +43 ± 13.

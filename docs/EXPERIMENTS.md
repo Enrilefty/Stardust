@@ -140,6 +140,8 @@ At 100 billion v5 beat Stockfish 19 at this clock for the first time (White, 92 
 
 **A small network with more inputs** (30 December, training): 704 neurons a side, hidden layers of 16 and 32, 200,050 inputs. The 49,840 new ones say which second piece stands behind the first on a line of a bishop, rook or queen, and which pieces a king stands beside. Engine, trainer and a separate reference agree. It searches about as many positions a second as v5 (332,000 against 346,000 on a loaded processor); the new inputs cost about 18%. Error 0.00521 after 4.0 billion positions, in the middle of its training.
 
+**A wide network with fewer inputs** (30 December, queued): 2,048 neurons a side, hidden layers of 16, 32 and 32, and 99,292 inputs: pieces by king square and by whether the opponent has a queen (45,056), and attack pairs (54,236). Engine, trainer and a separate reference agree on the inputs of 2,000 positions; after a rehearsal of 90 million positions, engine and trainer differ by 0.25 centipawns on average. Speed before training, with the small network's weights spread over 2,048 neurons, in positions per second of processor time against v5, two rounds each on a busy machine: 0.91, 0.86, 0.91 and 0.86 on fast cores (about 12% slower), 0.74 and 0.81 on a slow core (about 23% slower). The trained network has to be timed again: its weights will differ, and this stand-in does not judge like the small network, because it lacks some of its inputs.
+
 **What v5 still does not know.** Error of the score alone on 200,000 positions of each source (29 December, no error margins computed):
 
 | Positions, scored by | 10 billion | 20 billion |
