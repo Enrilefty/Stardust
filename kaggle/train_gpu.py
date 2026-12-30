@@ -1365,9 +1365,9 @@ def main():
     if args.kings == "squares":
         if args.arch != "nova" or args.init:
             raise SystemExit("--kings squares needs --arch nova and starts fresh")
-        if args.pairs or args.levels or args.clash or args.blocks or args.mid >= 0 or args.l4 or args.panels > 1:
+        if args.pairs or args.levels or args.clash or args.blocks or args.mid >= 0 or args.l4 and not args.lean or args.panels > 1:
             raise SystemExit("--kings squares has its own inputs and layers: only --hidden, --l2 and --l3")
-        big()
+        big(args.lean)
     counted = args.positions > 0
     if counted and args.hours:
         raise SystemExit("--positions or --hours, not both")
