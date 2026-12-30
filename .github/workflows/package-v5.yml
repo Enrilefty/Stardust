@@ -5,7 +5,7 @@ name: Package v5
 on:
   workflow_dispatch:
     inputs:
-      release: { description: "Release that holds the network", default: "v5.0.0" }
+      release: { description: "Release that holds the network", default: "starbreaker-5.0" }
       net: { description: "The network's file name there", default: "starbreaker-5.nnue" }
       sha256: { description: "Its SHA-256", required: true }
 permissions:

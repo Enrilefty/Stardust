@@ -13,7 +13,7 @@ Also known as **Starbreaker**, its name for the CCRL rating lists.
 
 **[Play it in your browser »](https://stardustchess.online)**
 
-[Download](https://github.com/farilyaz/Stardust/releases/latest)
+[Download](https://github.com/farilyaz/Stardust/releases/tag/starbreaker-5.0)
 ·
 [Paper](PAPER.md)
 ·
@@ -40,10 +40,10 @@ Its newest version, **v5**, has finished its training on 100 billion positions. 
 
 | Version | Date | Elo (our estimates) | What is new |
 |:---|:---|---:|:---|
-| **5** (current) | trained, not released yet | **about 3655**, blitz | 150,210 inputs: attacks, exchanges, pawns and material as well as pieces. The version we will submit to CCRL |
+| [**5**](https://github.com/farilyaz/Stardust/releases/tag/starbreaker-5.0) (newest, as Starbreaker 5.0) | 30 December 2026 | **about 3655**, blitz | 150,210 inputs: attacks, exchanges, pawns and material as well as pieces. The version for CCRL. Windows and Linux |
 | 4 | ended, not released | below version 3 | Three compact networks with hidden layers |
 | 3 | not released | about 3510, 40 moves a minute | Trained longer, with a new, leaner search |
-| [**2.0.0**](https://github.com/farilyaz/Stardust/releases/tag/v2.0.0) (latest download) | 26 December 2026 | about 3400 * | Trained on Leela Chess Zero's public data, much faster, better use of the clock |
+| [**2.0.0**](https://github.com/farilyaz/Stardust/releases/tag/v2.0.0) (installer, Mac and ARM) | 26 December 2026 | about 3400 * | Trained on Leela Chess Zero's public data, much faster, better use of the clock |
 | [1.0.0](https://github.com/farilyaz/Stardust/releases/tag/v1.0.0) | 12 December 2026 | about 3320 * | First release: 1,024 neurons, pruning tuned by self-play |
 
 \* Rougher numbers on another scale, Stockfish's `UCI_Elo` setting, so compare them only loosely with versions 3 and 5. Measured directly, 2.0.0 beat 1.0.0 by +152 ± 36.
@@ -52,15 +52,17 @@ Every change is in the [changelog](CHANGELOG.md), and every result, failures inc
 
 ## Install
 
-**Linux and macOS**
+**Version 5, Windows and Linux:** download the file for your processor from [Starbreaker 5.0](https://github.com/farilyaz/Stardust/releases/tag/starbreaker-5.0).
+
+**Version 2.0.0, Linux and macOS**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/farilyaz/Stardust/main/install.sh | sh
 ```
 
-**Windows:** download the file for your processor from [Releases](https://github.com/farilyaz/Stardust/releases/latest).
+**Version 2.0.0, Windows:** download it from [its release](https://github.com/farilyaz/Stardust/releases/latest).
 
-**From source**, with [Rust](https://rustup.rs) 1.95 or newer:
+**From source** (with version 3's network; [NOTES.md](docs/NOTES.md) says where version 5's is), with [Rust](https://rustup.rs) 1.95 or newer:
 
 ```bash
 cargo install --locked --git https://github.com/farilyaz/Stardust

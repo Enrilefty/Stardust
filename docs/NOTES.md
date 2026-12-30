@@ -24,12 +24,12 @@ Start here. This page says where Stardust stands, how it is built, what every tr
 
 ## Where we stand
 
-- **Released:** 2.0.0 (26 December 2026).
+- **Released:** [Starbreaker 5.0](https://github.com/farilyaz/Stardust/releases/tag/starbreaker-5.0), version 5, for Windows and Linux (30 December 2026), and 2.0.0 (26 December 2026), which the install script still installs. Version 5's network, `starbreaker-5.nnue`, is a file of the first; `STARDUST_NET` builds it in.
 - **Name on CCRL: Starbreaker.** Another engine there is already called Stardust.
 - **Licence:** GNU GPL, version 3, since 29 December 2026. Versions up to 2.0.0 were MIT. We still take no code or numbers from other engines.
 - **Direction since 28 December: v5 only.** No more work on version 3 or version 4.
 - **Goal:** stand level with Stockfish at full strength.
-- **v5 is finished** (30 December): 100 billion positions. It is packaged for Windows and Linux as **Starbreaker 5.0**; the author submits it to CCRL. Next: single-processor speed and the use of the clock, then a new architecture trained in one planned run.
+- **v5 is finished** (30 December): 100 billion positions. It is released for Windows and Linux as **Starbreaker 5.0**; the author submits it to CCRL. Next: single-processor speed and the use of the clock, then a new architecture trained in one planned run.
 
 | Our own estimate on CCRL's scale | Rating | From |
 |---|---:|---|
@@ -117,7 +117,7 @@ On 30 December at 09:00 IST: **$80.00 paid in; about $36.10 spent on Stardust**,
 - **First win of v5 against Stockfish 19 at 2 min + 1 s**: with White, 92 moves. The opening from the book already favoured White by about 0.9 pawns, so it is a real win but one from a good start.
 - Its error on unseen positions, 0.00447, is a little above the 0.00439 at 50 billion. The likely reason is the newer and older Leela games that joined at 50 billion, while the test positions are of the first kind; not proven.
 - Looking back, the run was changed often: a target of 10, 20, 50 and then 100 billion, step sizes raised again after each, new data in the middle. That may have cost strength. The next network gets one planned run with one decay.
-- v5's code is in `main`, and a workflow packages it for Windows and Linux.
+- v5's code is in `main`, and Starbreaker 5.0 is released for Windows and Linux. Its tag has no `v` in front, because such tags start the ordinary release build, which has version 3's network.
 - The author wants a small network trained in the hours the rented machine has left after 100 billion: 704 neurons a side, hidden layers of 16 and 32, about 200,000 inputs, saved so that it can learn on later. Limit for the machine: $25.
 - Built for it (branch `wide-inputs`): 49,840 more inputs, 200,050 in all. 41,440 say which second piece stands behind the first on a line of a bishop, rook or queen (pins, skewers, batteries); other engines have tried such inputs. 8,400 say which pieces a king stands beside. Engine, trainer and a separately written reference agree on thousands of positions. A quiet cost: the new inputs take about 18% of the speed, so the small network is so far about as fast as v5, not faster.
 - About 01:29 IST the rented machine started anew, most likely because a short test training used up its memory. v5 went on from a checkpoint two minutes old; twelve games were cut short and are left out.
