@@ -18,6 +18,7 @@ const USAGE: &str = "usage: stardust [command] [--option value ...]
                       --engines path,path (extra Arena opponents)
   bench               fixed search benchmark
   perft <depth> [fen] count legal move sequences
+  epd                 solve positions from --file <path> with --movetime (ms) and --threads
   gen-positions       NNUE data: --out (.bin for binary) --games --nodes --threads --seed --net
                       --syzygy (tablebase folder: ends games early)
   score-games         score fen|result lines from standard input with Stardust's search:
@@ -29,8 +30,15 @@ const USAGE: &str = "usage: stardust [command] [--option value ...]
                       the move each picks at --depth (--a --b --seed --csv)
   train-nnue          --data --out --hidden --epochs --threads --kings flat|buckets
   nnue-loss           loss of --net on the first --count positions of --data (.bin)
+  nnue-eval           score and uncertainty from --net for each FEN on standard input
+  attack-pairs        count active and changed attack inputs: --positions
+  attack-pairs-list   list attack inputs for both sides: --positions
+  inputs              count active and changed network inputs: --positions
+  inputs-list         list network inputs for both sides: --positions --wide yes|no
   learn-pruning       as gen-positions, plus --rate; --games counts pairs
                       (--net classic is the hand-written evaluation)
+  pruning-slopes      measure pruning weights: --book --nudge --hours --out
+                      --nodes --threads --seed --net --syzygy
   match               --pairs --movetime (ms) or --nodes --threads --seed --elo0 --elo1
                       --a-net --b-net
   versus              two UCI programs: --a --a-options --b --b-options, rest as above;
