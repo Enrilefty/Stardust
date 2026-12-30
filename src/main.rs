@@ -181,7 +181,11 @@ fn run(cmd: &str, o: &Options) -> CliResult {
         "inputs" => stardust::inputs::measure(&o.text("positions", "books/natural.txt")),
         "inputs-list" => stardust::inputs::print(
             &o.text("positions", "books/natural.txt"),
-            o.text("wide", "no") == "yes",
+            match o.text("set", "full").as_str() {
+                "wide" => stardust::inputs::Set::Wide,
+                "lean" => stardust::inputs::Set::Lean,
+                _ => stardust::inputs::Set::Full,
+            },
         ),
         "attack-pairs-list" => stardust::pairs::print(&o.text("positions", "books/varied.txt")),
         "nnue-eval" => {

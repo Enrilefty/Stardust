@@ -60,15 +60,21 @@ PIECE_SHIFT = 3  # a piece row's byte counts steps of 8/255 in the big network (
 CLASSES = 1  # rows for each king square, by the opponent's material
 
 
-def big():
+LEAN = False  # the big network with pieces and attack pairs only, and a third small layer
+
+
+def big(lean=False):
     """All 32 king squares, each with 4 classes of the opponent's material. Both kings share a plane (a side's own
-    king is where its rows say), so there are 11 planes. The small layers exist 32 times: by pieces and by who has a queen."""
-    global BIG, CLASSES, FEATURES, NOVA_BUCKETS
-    BIG, CLASSES, FEATURES, NOVA_BUCKETS = True, 4, 11 * 64, 32
+    king is where its rows say), so there are 11 planes. The small layers exist 32 times: by pieces and by who has a queen.
+    Lean: two classes, whether the opponent has a queen."""
+    global BIG, LEAN, CLASSES, FEATURES, NOVA_BUCKETS
+    BIG, LEAN, CLASSES, FEATURES, NOVA_BUCKETS = True, lean, 2 if lean else 4, 11 * 64, 32
 
 
 def material_class(queens, rooks, minors):
-    """0 to 3 from one side's pieces, as in src/inputs.rs."""
+    """0 to 3 from one side's pieces, as in src/inputs.rs; 0 or 1 in a lean network."""
+    if LEAN:
+        return (queens > 0).long()
     return 2 * (queens > 0).long() + (2 * rooks + minors >= 5).long()
 MID = 64  # neurons in the middle stage of a narrowing head
 NOVA_QP = 127  # the pairwise product's int8 scale in the engine
@@ -153,11 +159,12 @@ def decode(rec, kings, rows):
 
 def rows_of(rec, kings, with_verdicts=True, wide=False):
     """Every input of the big network for both sides at once: (rows, positions), ordered by position."""
-    from pairs import PIECES, all_inputs
+    from pairs import LEAN_PIECES, PIECES, all_inputs
+    PIECES = LEAN_PIECES if LEAN else PIECES
     own_b, opp_b, *_ = decode(rec, kings, PIECES)
     both = torch.cat([own_b, opp_b])
     place, at = (both != PIECES).nonzero(as_tuple=True)
-    rows, places = all_inputs(*squares_of(rec.long())[:3], with_verdicts, wide)
+    rows, places = all_inputs(*squares_of(rec.long())[:3], with_verdicts, wide, LEAN)
     rows, places = torch.cat([both[place, at], rows]), torch.cat([place, places])
     places, order = torch.sort(places.int())
     return rows[order], places.long()
@@ -340,10 +347,12 @@ class Nova(torch.nn.Module):
         self.factor = torch.nn.Parameter((torch.rand(FEATURES + 1, hidden) - 0.5) * 0.2)
         self.fb = torch.nn.Parameter((torch.rand(hidden) - 0.5) * 0.1 + 0.25)
         if BIG:  # attack pairs, verdicts, pawns and material: all rows but the pieces
-            from pairs import ALL, PIECES, WIDE
+            import pairs as P
             self.verdicts, self.wide = verdicts, wide
-            count = WIDE if wide else ALL
-            self.rest = torch.nn.Parameter(torch.zeros(count - PIECES, hidden))
+            count = P.LEAN if LEAN else P.WIDE if wide else P.ALL
+            if LEAN and (l4 != 32 or wide or not verdicts):
+                raise SystemExit("--lean needs --l4 32, and neither --wide nor --no-verdicts")
+            self.rest = torch.nn.Parameter(torch.zeros(count - self.rows, hidden))
             self.layers += ("rows", count if verdicts else -count)
         elif pairs:  # attack pairs (pairs.py): zero at first, so a network without them plays as before
             if levels:
@@ -576,6 +585,8 @@ def crowded(net):
     ends = dict(attacks=(0, VERDICTS), verdicts=(VERDICTS, PAWNS), pawns=(PAWNS, PASSED), passed=(PASSED, MATERIAL), material=(MATERIAL, ALL))
     if net.wide:
         ends["behind"] = (ALL, None)
+    if LEAN:
+        ends = dict(attacks=(0, None))
     tables = {k: net.rest[max(a - PIECES, 0) : b and b - PIECES] for k, (a, b) in ends.items()}
     parts = [f"pieces {(net.merged().abs() > 126.5 * (1 << PIECE_SHIFT) / QA).float().mean():.3%}"]
     parts += [f"{k} {(t.abs() > 126.5 / QA).float().mean():.3%}" for k, t in tables.items()]
@@ -1303,6 +1314,7 @@ def main():
     ap.add_argument("--blocks", type=int, default=0, help="nova: gated residual blocks after the second hidden layer, two layers each")
     ap.add_argument("--pairs", action="store_true", help="nova: attack pairs as inputs, 54,236 of them (pairs.py)")
     ap.add_argument("--wide", action="store_true", help="with --kings squares: 49,840 more inputs, pieces behind others and beside kings (src/behind.rs)")
+    ap.add_argument("--lean", action="store_true", help="with --kings squares and --l4 32: pieces and attack pairs only, 99,292 inputs")
     ap.add_argument("--no-verdicts", action="store_true", help="with --kings squares: without the inputs for lost and even pieces")
     ap.add_argument("--l4", type=int, default=0, help="nova: neurons in a third hidden layer (0: none)")
     ap.add_argument("--clash", type=int, default=0, choices=[0, 1, 2],
@@ -1473,7 +1485,7 @@ def main():
 
     layout = list(range(32)) if args.kings == "squares" else FLAT if args.kings == "flat" else NOVA_KINGS if NOVA else KING_LAYOUT
     kings = torch.tensor(layout, device=dev)
-    layers = (("nova", args.l4) if args.l4 else ("nova",)) + (("clash", args.clash) if args.clash else ()) + (("blocks", args.blocks) if args.blocks else ()) + (("levels", args.levels) if args.levels else ()) + (("panels", args.panels, "pool", args.pool) if args.panels > 1 or args.pool > 1 else ()) + (("mid", args.mid) if args.mid >= 0 else ()) + (("pairs", net_pairs()) if args.pairs else ()) + (("rows", -150210 if args.no_verdicts else 150210) if BIG else ()) if NOVA else tuple(int(x) for x in args.layers.split(",") if x)
+    layers = (("nova", args.l4) if args.l4 else ("nova",)) + (("clash", args.clash) if args.clash else ()) + (("blocks", args.blocks) if args.blocks else ()) + (("levels", args.levels) if args.levels else ()) + (("panels", args.panels, "pool", args.pool) if args.panels > 1 or args.pool > 1 else ()) + (("mid", args.mid) if args.mid >= 0 else ()) + (("pairs", net_pairs()) if args.pairs else ()) + (("rows", 99292 if LEAN else -150210 if args.no_verdicts else 150210) if BIG else ()) if NOVA else tuple(int(x) for x in args.layers.split(",") if x)
     double = args.arch == "doubletake"
     if MENTOR:
         if args.init:

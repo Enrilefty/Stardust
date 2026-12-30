@@ -8,12 +8,13 @@ import train_gpu as T
 
 engine, path, n = sys.argv[1], sys.argv[2], int(sys.argv[4]) if len(sys.argv) > 4 else 1000
 T.NOVA, T.NOVA_L2 = True, open(path, "rb").read(17)[16]
-T.big()
 head = open(path, "rb").read(16)
-wide = int.from_bytes(head[12:], "little") > 150210
+rows = int.from_bytes(head[12:], "little")
+wide, lean = rows > 150210, rows == 99292
+T.big(lean)
 data = np.fromfile(sys.argv[3], dtype=np.uint8).reshape(-1, 32)
 data = torch.from_numpy(data[np.random.default_rng(3).permutation(len(data))[:n]].copy())
-net, kings = T.Nova(int.from_bytes(head[8:12], "little"), list(range(32)), wide=wide), torch.arange(32)
+net, kings = T.Nova(int.from_bytes(head[8:12], "little"), list(range(32)), 32 if lean else 0, wide=wide), torch.arange(32)
 T.load_big(net, path)
 with torch.no_grad():
     out = [net(*T.decode(r, kings, net.rows)[:5], T.rows_of(r, kings, True, wide)) for r in data.split(500)]

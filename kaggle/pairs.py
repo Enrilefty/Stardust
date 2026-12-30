@@ -65,6 +65,8 @@ def attack_pairs(piece, empty, flip):
 # Every input of src/inputs.rs besides the pieces themselves (tools/inputs.py is the reference).
 PIECES, VERDICTS, PAWNS, PASSED, MATERIAL, ALL = 90112, 144348, 145628, 147116, 147212, 150210
 WIDE = ALL + 49840  # with the rows of src/behind.rs (tools/behind.py is the reference)
+LEAN_PIECES = PIECES // 2  # a lean network has two classes of material instead of four, and besides the pieces only the pairs
+LEAN = LEAN_PIECES + ROWS
 KING = [(f, r) for f in (-1, 0, 1) for r in (-1, 0, 1) if f or r]
 _more = {}
 
@@ -164,7 +166,7 @@ def verdicts(piece, empty, touch):
     return (lost.long() + 2 * even.long()).view(-1, 64).masked_fill(empty | (piece % 6 == 5), 0)
 
 
-def all_inputs(piece, empty, flip, with_verdicts=True, wide=False):
+def all_inputs(piece, empty, flip, with_verdicts=True, wide=False, lean=False):
     """Everything but the pieces, for both sides at once: (rows, positions), the second side's positions after the first's."""
     size, device = len(piece), piece.device
     t, number = more_tables(device), tables(device)[0]
@@ -181,7 +183,7 @@ def all_inputs(piece, empty, flip, with_verdicts=True, wide=False):
         second = [torch.cat([a, b[crowned]]) for a, b in zip(second, touch)]
         wr, ws, we = second
         wa, wt = piece[wr, ws], piece[wr, we]
-    if with_verdicts:
+    if with_verdicts and not lean:
         judged = verdicts(piece, empty, touch)
         jr, js = judged.nonzero(as_tuple=True)
         jv, jp = judged[jr, js] - 1, piece[jr, js]
@@ -189,6 +191,14 @@ def all_inputs(piece, empty, flip, with_verdicts=True, wide=False):
     attacker, target = piece[row, start], piece[row, end]
     real = (attacker % 6 != 5) & (target % 6 != 5)
     row, start, end, attacker, target = (x[real] for x in (row, start, end, attacker, target))
+    if lean:
+        for other in (0, 1):
+            side = lambda p: p % 6 + 5 * ((p >= 6) != bool(other)).long()
+            turned = flip[row, 0] if other else 0
+            n = number[((side(attacker) * 64 + (start ^ turned)) * 10 + side(target)) * 64 + (end ^ turned)]
+            known = n < ROWS
+            add(n[known] + LEAN_PIECES, other * size + row[known])
+        return torch.cat(rows), torch.cat(places)
     # Pawns: [B, 16], and all pairs of them found once for both sides, as neither the turn nor the order matters for that.
     own, foe = (((piece == k) & ~empty) for k in (0, 6))
     pr, ps = (own | foe).nonzero(as_tuple=True)
@@ -267,5 +277,14 @@ if __name__ == "__main__":
             assert sorted(got["wide"][other * n + i]) == both, (i, other, fen)
             wide, most = wide + len(both), max(most, len(both))
             total, longest = total + len(want), max(longest, len(want))
-    print(f"{ALL} rows; {n} positions alike from both sides, with and without verdicts; {total / n / 2:.1f} on a side, at most {longest}; "
+    T.big(True)
+    rows, places = T.rows_of(data.to(dev), torch.arange(32, device=dev))
+    slim = [[] for _ in range(2 * n)]
+    for r, p in zip(rows.tolist(), places.tolist()):
+        slim[p].append(r)
+    for i in range(n):
+        fen = "/".join("".join("1" if empty[i, r * 8 + f] else "PNBRQKpnbrqk"[piece[i, r * 8 + f]] for f in range(8)) for r in range(7, -1, -1))
+        for other in (0, 1):
+            assert sorted(slim[other * n + i]) == second.lean(fen, bool(other)), (i, other, fen)
+    print(f"{LEAN} rows lean, {sum(map(len, slim)) / n / 2:.1f} on a side, alike; {ALL} rows; {n} positions alike from both sides, with and without verdicts; {total / n / 2:.1f} on a side, at most {longest}; "
           f"{WIDE} rows wide: {wide / n / 2:.1f}, at most {most}")

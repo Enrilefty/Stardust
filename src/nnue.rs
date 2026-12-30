@@ -619,8 +619,8 @@ impl Default for Rows {
 
 impl Rows {
     #[inline]
-    fn push(&mut self, row: u32) {
-        let piece = (row as usize) < crate::inputs::PAIRS;
+    fn push(&mut self, row: u32, pieces: usize) {
+        let piece = (row as usize) < pieces;
         let list = if piece { &mut self.pieces } else { &mut self.rest };
         list.0[list.1] = row;
         list.1 += 1;
@@ -723,7 +723,8 @@ impl Network {
             out.extend(self.feature_biases.iter().flat_map(|w| w.to_le_bytes()));
             out.extend(<i8 as Lane>::of(&self.big).iter().map(|&w| w as u8));
             out.extend(head.w2.iter().map(|&w| w as u8));
-            for part in [&head.b2, &head.w3, &head.b3, &head.w4, &head.b4] {
+            let w5 = transposed(&head.w5t, L3, L4);
+            for part in [&head.b2, &head.w3, &head.b3, &w5, &head.b5, &head.w4, &head.b4] {
                 out.extend(part.iter().flat_map(|w| w.to_le_bytes()));
             }
             return out;
@@ -877,8 +878,12 @@ impl Network {
         let hidden = u32::from_le_bytes(data[8..12].try_into().unwrap()) as usize;
         let rows = u32::from_le_bytes(data[12..16].try_into().unwrap()) as usize;
         let (l2, nb) = (data[16] as usize, BIG_STACKS);
-        let known = [crate::inputs::ROWS, crate::inputs::WIDE].contains(&rows);
-        if !known || data[17..19] != [L3 as u8, nb as u8] || data[19] > 3 {
+        let Some(set) = crate::inputs::Set::of(rows) else {
+            return Err("made for other inputs or layers".into());
+        };
+        // Lean networks have a third small layer.
+        let l4 = if set == crate::inputs::Set::Lean { L4 } else { 0 };
+        if data[17..19] != [L3 as u8, nb as u8] || data[19] > 3 {
             return Err("made for other inputs or layers".into());
         }
         if hidden == 0 || hidden > NOVA_MAX || !hidden.is_multiple_of(HALF_TILE) {
@@ -887,7 +892,8 @@ impl Network {
         if l2 == 0 || l2 > MAX_L2 || !l2.is_multiple_of(L2) {
             return Err("unsupported first small layer".into());
         }
-        let shapes = [nb * l2, nb * L3 * 2 * l2, nb * L3, nb * 2 * (L3 + 2 * l2), nb * 2];
+        let ends = [nb * 2 * (L3 + 2 * l2), nb * 2];
+        let shapes = [nb * l2, nb * L3 * 2 * l2, nb * L3, nb * l4 * L3, nb * l4, ends[0], ends[1]];
         let sizes = [2 * hidden, rows * hidden, nb * hidden * l2];
         let whole = sizes.iter().sum::<usize>() + 4 * shapes.iter().sum::<usize>();
         if data.len() != 20 + whole {
@@ -903,10 +909,10 @@ impl Network {
         let feature_biases = biases.collect();
         let big = packed(take(sizes[1])).into();
         let w2 = take(sizes[2]).iter().map(|&b| b as i8).collect();
-        let [b2, w3, b3, w4, b4] = shapes.map(|n| -> Vec<f32> {
+        let [b2, w3, b3, w5, b5, w4, b4] = shapes.map(|n| -> Vec<f32> {
             take(4 * n).as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect()
         });
-        let head = Head::new(w2, [b2, w3, b3], [Vec::new(), Vec::new()], [w4, b4]);
+        let head = Head::new(w2, [b2, w3, b3], [w5, b5], [w4, b4]);
         Ok(Network {
             hidden,
             kings: FLAT,
@@ -1152,10 +1158,19 @@ impl Network {
         &<i8 as Lane>::of(&self.big)[f as usize * self.hidden..][..self.hidden]
     }
 
-    /// Does the first layer have the rows of `behind.rs` too?
+    /// Which tables the first layer has.
     #[inline(always)]
-    fn wide(&self) -> bool {
-        <i8 as Lane>::of(&self.big).len() > crate::inputs::ROWS * self.hidden
+    fn set(&self) -> crate::inputs::Set {
+        use crate::inputs::{Set, LEAN, ROWS};
+        // Lean has the fewest rows, wide the most.
+        let weights = <i8 as Lane>::of(&self.big).len();
+        if weights > ROWS * self.hidden {
+            Set::Wide
+        } else if weights > LEAN * self.hidden {
+            Set::Full
+        } else {
+            Set::Lean
+        }
     }
 
     /// Adds and takes away rows of the v5 network. A block of neurons stays in registers until
@@ -1204,8 +1219,8 @@ impl Network {
 
     fn refresh_big(&self, board: &Board, view: Color, acc: &mut [i16]) {
         let (mut rows, mut lists) = (Vec::with_capacity(128), Lists::default());
-        crate::inputs::list(board, view, self.wide(), &mut rows);
-        rows.into_iter().for_each(|x| lists.adds.push(x));
+        crate::inputs::list(board, view, self.set(), &mut rows);
+        rows.into_iter().for_each(|x| lists.adds.push(x, self.set().pieces()));
         self.join(&self.feature_biases, acc, &lists.adds, &lists.subs);
     }
 
@@ -1219,7 +1234,9 @@ impl Network {
     ) {
         let h = self.hidden;
         let Lists { change, adds, subs } = &mut *cache.lists;
-        change.between(old, new, self.wide());
+        let set = self.set();
+        let pieces = set.pieces();
+        change.between(old, new, set);
         for view in Color::ALL {
             adds.clear();
             subs.clear();
@@ -1227,11 +1244,11 @@ impl Network {
             // The rows lie all over a large table: ask for each as soon as it is known.
             let gone = |x| {
                 self.fetch(x);
-                subs.push(x)
+                subs.push(x, pieces)
             };
             let come = |x| {
                 self.fetch(x);
-                adds.push(x)
+                adds.push(x, pieces)
             };
             if change.rows(old, new, view, gone, come) {
                 self.join(&prev.0[view.idx() * h..][..h], to, adds, subs);
@@ -2188,8 +2205,12 @@ pub(crate) mod tests {
         let parts = [&old.b2, &old.w3, &old.b3, &old.w4, &old.b4].map(|v| twice(v));
         let [b2, w3, b3, w4, b4] = parts;
         let w2 = [&old.w2[..], &old.w2[..]].concat();
-        let none = [Vec::new(), Vec::new()];
-        net.head = Some(Box::new(Head::new(w2, [b2, w3, b3], none, [w4, b4])));
+        let mut third = [Vec::new(), Vec::new()];
+        if rows == crate::inputs::LEAN {
+            third = [2 * NOVA_BUCKETS * L3 * L4, 2 * NOVA_BUCKETS * L4]
+                .map(|n| (0..n).map(|_| (rng.below(201) as f32 - 100.0) / 300.0).collect());
+        }
+        net.head = Some(Box::new(Head::new(w2, [b2, w3, b3], third, [w4, b4])));
         Network {
             shift: 3,
             big: packed(&bytes).into(),
@@ -2203,12 +2224,14 @@ pub(crate) mod tests {
     fn big_files_round_trip_and_evaluate() {
         check_nova_file(random_big(crate::inputs::ROWS, TILE));
         check_nova_file(random_big(crate::inputs::WIDE, HALF_TILE * 3));
+        check_nova_file(random_big(crate::inputs::LEAN, TILE));
     }
 
     #[test]
     fn big_rows_follow_every_move() {
         follow_moves(random_big(crate::inputs::ROWS, TILE));
         follow_moves(random_big(crate::inputs::WIDE, HALF_TILE * 3));
+        follow_moves(random_big(crate::inputs::LEAN, TILE));
     }
 
     fn follow_moves(net: Network) {

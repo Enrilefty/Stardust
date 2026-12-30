@@ -14,6 +14,10 @@
 //!
 //! A wide network has 49,840 more rows from 150,210 on, those of `behind.rs`: 200,050 in all.
 //!
+//! A lean network, for many neurons, has only two tables and 99,292 rows: 45,056 for the pieces,
+//! `((king_slot * 2 + queen) * 11 + plane) * 64 + square` where `queen` says if the opponent has
+//! one, and then the attack pairs.
+//!
 //! **Class** of a side: 2 if the opponent has a queen, plus 1 if its rooks count twice and its
 //! minor pieces once make 5 or more.
 //!
@@ -48,6 +52,47 @@ pub const MATERIAL: usize = PASSED + 96;
 pub const ROWS: usize = MATERIAL + 2_998;
 /// The rows of a wide network.
 pub const WIDE: usize = ROWS + behind::ROWS;
+/// The first attack pair of a lean network, and all its rows.
+pub const LEAN_PAIRS: usize = PAIRS / 2;
+pub const LEAN: usize = LEAN_PAIRS + (VERDICTS - PAIRS);
+
+/// Which of the tables a network has.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Set {
+    /// Those of v5.
+    #[default]
+    Full,
+    /// Those, and `behind.rs`.
+    Wide,
+    /// Pieces and attack pairs only.
+    Lean,
+}
+
+impl Set {
+    /// The set with this many rows.
+    pub fn of(rows: usize) -> Option<Set> {
+        [Set::Full, Set::Wide, Set::Lean].into_iter().find(|s| s.rows() == rows)
+    }
+
+    pub fn rows(self) -> usize {
+        match self {
+            Set::Full => ROWS,
+            Set::Wide => WIDE,
+            Set::Lean => LEAN,
+        }
+    }
+
+    /// Rows of the pieces, which come first.
+    #[inline(always)]
+    pub fn pieces(self) -> usize {
+        if self == Set::Lean {
+            LEAN_PAIRS
+        } else {
+            PAIRS
+        }
+    }
+}
+
 const DARK: Bitboard = 0xAA55_AA55_AA55_AA55;
 const NONE: u16 = u16::MAX;
 
@@ -137,7 +182,7 @@ pub struct Change {
     gone: pairs::Pairs,
     come: pairs::Pairs,
     /// The same for `behind`, of wide networks only.
-    wide: bool,
+    set: Set,
     gone_behind: behind::Pairs,
     come_behind: behind::Pairs,
     /// The boards `judged` belongs to, by their hash.
@@ -153,7 +198,7 @@ pub struct Change {
 }
 
 impl Change {
-    pub fn between(&mut self, old: &Board, new: &Board, wide: bool) {
+    pub fn between(&mut self, old: &Board, new: &Board, set: Set) {
         let same = |k| Color::ALL.into_iter().all(|c| old.bb(c, k) == new.bb(c, k));
         self.none = Kind::ALL.into_iter().all(same);
         if self.none {
@@ -162,17 +207,22 @@ impl Change {
         self.gone.clear();
         self.come.clear();
         pairs::changes(old, new, &mut self.gone, &mut self.come);
-        self.wide = wide;
-        if wide {
+        self.set = set;
+        if set == Set::Wide {
             self.gone_behind.clear();
             self.come_behind.clear();
             behind::changes(old, new, &mut self.gone_behind, &mut self.come_behind);
         }
         // The position before is usually the one after of the last update.
-        let known = self.keys.iter().position(|&k| k == old.hash && k != 0);
-        let was = known.map_or_else(|| verdicts(old), |i| self.judged[i]);
-        self.judged = [was, verdicts(new)];
-        self.keys = [old.hash, new.hash];
+        if set != Set::Lean {
+            let known = self.keys.iter().position(|&k| k == old.hash && k != 0);
+            let was = known.map_or_else(|| verdicts(old), |i| self.judged[i]);
+            self.judged = [was, verdicts(new)];
+            self.keys = [old.hash, new.hash];
+        } else if self.keys != [0; 2] {
+            // Of a network with verdicts, played before this one.
+            (self.judged, self.keys) = Default::default();
+        }
         self.left.clear();
         self.came.clear();
         for c in Color::ALL {
@@ -216,14 +266,14 @@ impl Change {
         if f != flip(new, view) {
             return false;
         }
-        let first = PAIRS as u32;
+        let first = self.set.pieces() as u32;
         self.gone.seen(view, f, first, &mut self.seen).iter().for_each(|&x| gone(x));
         self.come.seen(view, f, first, &mut self.seen).iter().for_each(|&x| come(x));
-        if self.wide {
+        if self.set == Set::Wide {
             self.gone_behind.seen(view, f, ROWS as u32, &mut gone);
             self.come_behind.seen(view, f, ROWS as u32, &mut come);
         }
-        let (a, b) = (block(old, view), block(new, view));
+        let (a, b) = (block(old, view, self.set), block(new, view, self.set));
         // In another block every piece has another row, so the changed ones are not enough.
         let mark = |block, &(table, c, k, sq): &Mark| match table {
             0 if a != b => None,
@@ -238,6 +288,9 @@ impl Change {
                 Squares(new.bb(c, k)).for_each(|sq| come(piece(b, view, c, k, sq.0 ^ f)));
             }
         }
+        if self.set == Set::Lean {
+            return true;
+        }
         if self.pawns {
             let (x, y) = (Pawns::of(old, view, f), Pawns::of(new, view, f));
             x.unlike(&y, &mut gone);
@@ -251,7 +304,11 @@ impl Change {
     }
 }
 
-fn block(board: &Board, view: Color) -> usize {
+fn block(board: &Board, view: Color, set: Set) -> usize {
+    if set == Set::Lean {
+        let queen = board.bb(!view, Kind::Queen) != 0;
+        return (king_slot(board, view) * 2 + queen as usize) * 11;
+    }
     (king_slot(board, view) * 4 + class(board, view)) * 11
 }
 
@@ -335,15 +392,15 @@ fn material(board: &Board, view: Color, out: &mut impl FnMut(u32)) {
 }
 
 /// Every row that is on for `view`, table by table.
-pub fn list(board: &Board, view: Color, wide: bool, out: &mut Vec<u32>) {
+pub fn list(board: &Board, view: Color, set: Set, out: &mut Vec<u32>) {
     let flip =
         if view == Color::White { 0 } else { 56 } ^ if mirrored(board, view) { 7 } else { 0 };
     pairs::list(board, view, out);
-    out.iter_mut().for_each(|f| *f += PAIRS as u32);
+    out.iter_mut().for_each(|f| *f += set.pieces() as u32);
     let mut add = |f: usize| out.push(f as u32);
 
-    let block = (king_slot(board, view) * 4 + class(board, view)) * 11;
-    let judged = verdicts(board);
+    let block = block(board, view, set);
+    let judged = if set == Set::Lean { Default::default() } else { verdicts(board) };
     for sq in Squares(board.occ()) {
         let Some((c, k)) = board.piece_at(sq) else { continue };
         let (other, seen) = ((c != view) as usize, sq.idx() ^ flip);
@@ -354,6 +411,10 @@ pub fn list(board: &Board, view: Color, wide: bool, out: &mut Vec<u32>) {
                 add(VERDICTS + ((v * 2 + other) * 5 + k.idx()) * 64 + seen);
             }
         }
+    }
+
+    if set == Set::Lean {
+        return;
     }
 
     let pawns = |c: Color| Squares(board.bb(c, Kind::Pawn)).map(move |sq| sq.idx() ^ flip);
@@ -381,7 +442,7 @@ pub fn list(board: &Board, view: Color, wide: bool, out: &mut Vec<u32>) {
     if a.count_ones() == 1 && b.count_ones() == 1 && (a & DARK == 0) != (b & DARK == 0) {
         add(MATERIAL + 2_997);
     }
-    if wide {
+    if set == Set::Wide {
         let mut more = behind::Pairs::default();
         behind::every(board, &mut more);
         more.seen(view, flip as u8, ROWS as u32, |x| out.push(x));
@@ -394,11 +455,11 @@ fn boards(path: &str) -> Result<Vec<Board>, String> {
 }
 
 /// Prints the sorted rows of every position of a file, White's view then Black's.
-pub fn print(path: &str, wide: bool) -> Result<(), String> {
+pub fn print(path: &str, set: Set) -> Result<(), String> {
     let mut rows = Vec::new();
     for board in boards(path)? {
         let sides = Color::ALL.map(|view| {
-            list(&board, view, wide, &mut rows);
+            list(&board, view, set, &mut rows);
             rows.sort_unstable();
             rows.iter().map(u32::to_string).collect::<Vec<_>>().join(" ")
         });
@@ -417,7 +478,7 @@ pub fn measure(path: &str) -> Result<(), String> {
     let (mut now, mut then) = (Vec::new(), Vec::new());
     for board in boards(path)? {
         for view in Color::ALL {
-            list(&board, view, true, &mut now);
+            list(&board, view, Set::Wide, &mut now);
             now.iter().for_each(|&f| on[table(f)] += 1);
             classes[class(&board, view)] += 1;
             n += 1;
@@ -431,7 +492,7 @@ pub fn measure(path: &str) -> Result<(), String> {
                     moved_block += 1;
                     continue;
                 }
-                list(&next, view, true, &mut then);
+                list(&next, view, Set::Wide, &mut then);
                 now.iter().filter(|f| !then.contains(f)).for_each(|&f| changed[table(f)] += 1);
                 then.iter().filter(|f| !now.contains(f)).for_each(|&f| changed[table(f)] += 1);
             }
@@ -470,7 +531,7 @@ mod tests {
     fn tables_have_the_sizes_they_claim() {
         assert_eq!(pairs::rows(), VERDICTS - PAIRS);
         assert_eq!(PAWN_PAIRS.iter().flatten().filter(|&&x| x != NONE).count(), PASSED - PAWNS);
-        assert_eq!((ROWS, WIDE), (150_210, 200_050));
+        assert_eq!((ROWS, WIDE, LEAN), (150_210, 200_050, 99_292));
     }
 
     #[test]
@@ -490,7 +551,8 @@ mod tests {
     fn changes_lead_from_one_list_to_the_next() {
         let (mut seed, mut change) = (7u64, Change::default());
         let (mut rows, mut want) = (Vec::new(), Vec::new());
-        for _ in 0..60 {
+        for game in 0..90 {
+            let set = [Set::Wide, Set::Lean, Set::Full][game % 3];
             let mut board = Board::startpos();
             for _ in 0..200 {
                 let moves = board.legal_moves();
@@ -502,9 +564,9 @@ mod tests {
                 seed ^= seed << 17;
                 let old = board;
                 board.make_move(moves[seed as usize % moves.len()]);
-                change.between(&old, &board, true);
+                change.between(&old, &board, set);
                 for view in Color::ALL {
-                    list(&old, view, true, &mut rows);
+                    list(&old, view, set, &mut rows);
                     let (mut gone, mut come) = (Vec::new(), Vec::new());
                     if !change.rows(&old, &board, view, |x| gone.push(x), |x| come.push(x)) {
                         continue;
@@ -514,7 +576,7 @@ mod tests {
                         rows.swap_remove(at);
                     }
                     rows.extend(come);
-                    list(&board, view, true, &mut want);
+                    list(&board, view, set, &mut want);
                     rows.sort_unstable();
                     want.sort_unstable();
                     assert_eq!(rows, want, "{}", board.fen());
@@ -530,8 +592,8 @@ mod tests {
         let (a, b) = (Board::from_fen(a).unwrap(), Board::from_fen(b).unwrap());
         let (mut x, mut y) = (Vec::new(), Vec::new());
         for view in Color::ALL {
-            list(&a, view, true, &mut x);
-            list(&b, !view, true, &mut y);
+            list(&a, view, Set::Wide, &mut x);
+            list(&b, !view, Set::Wide, &mut y);
             x.sort_unstable();
             y.sort_unstable();
             assert_eq!(x, y);

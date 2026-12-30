@@ -3,7 +3,7 @@
 Compares both on the positions of a file:
     stardust inputs-list --positions FENS > LIST
     python3 tools/inputs.py FENS LIST
-With `--wide yes` and a third argument `wide`: the rows of src/behind.rs too.
+With `--set wide` and a third argument `wide`: the rows of src/behind.rs too. With `lean` in both places: those of a lean network.
 """
 import os
 import sys
@@ -47,6 +47,15 @@ def reaches(board, square):
     if kind == 5:
         return ap.walk(KING, square, False)
     return ap.walk(ap.STEPS[kind + 1], square, kind > 1, board)
+
+
+def lean(fen, black):
+    """Only the pieces, by king square and whether the other side has a queen, and the attack pairs."""
+    board = seen(fen, black)
+    king = next(s for s, p in board.items() if p == (0, 5))
+    block = (king // 8 * 4 + king % 8) * 2 + ((1, 4) in board.values())
+    rows = [(block * 11 + (5 if k == 5 else side * 6 + k)) * 64 + s for s, (side, k) in board.items()]
+    return sorted(rows + [PAIRS // 2 + x for x in ap.inputs(fen, black)])
 
 
 def inputs(fen, black, wide=False):
@@ -99,6 +108,7 @@ if __name__ == "__main__":
     fens, engine = (open(p).read().splitlines() for p in sys.argv[1:3])
     assert len(fens) == len(engine) and len(PAWN_PAIR) == PASSED - PAWNS
     for fen, line in zip(fens, engine):
-        ours = [inputs(fen.split("|")[0], black, len(sys.argv) > 3) for black in (False, True)]
+        see = lean if sys.argv[3:] == ["lean"] else lambda f, b: inputs(f, b, len(sys.argv) > 3)
+        ours = [see(fen.split("|")[0], black) for black in (False, True)]
         assert ours == [[int(n) for n in side.split()] for side in line.split(";")], fen
-    print(f"{ROWS + behind.ROWS * (len(sys.argv) > 3)} inputs, {len(fens)} positions alike")
+    print(f"{sys.argv[3] if len(sys.argv) > 3 else 'v5'} inputs, {len(fens)} positions alike")
