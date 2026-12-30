@@ -106,7 +106,7 @@ On 30 December at 09:00 IST: **$80.00 paid in; about $36.10 spent on Stardust**,
 
 | What | Where | Until |
 |---|---|---|
-| The small network's training and its games | RunPod | the machine stops itself at 17:15 IST on 30 December |
+| The small network's training and its games | RunPod | the machine stops itself at 19:45 IST on 30 December |
 
 **Next:** single-processor speed and the clock, the entry to CCRL, then research for a new architecture.
 

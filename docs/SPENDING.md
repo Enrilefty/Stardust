@@ -10,8 +10,8 @@ As of 30 December 2026, 09:00 IST. Training costs are from RunPod's own balance,
 |---|---:|
 | The website, stardustchess.online | $5.00 |
 | First three big trainings: Basic, Doubletake and Mentor (25 and 26 December) | $9.07 |
-| One machine since 27 December: the networks with three-bit weights ($1.39), three compact networks (about $4.90), v5 to 100 billion positions, a small network, and all their games | about $22.00 so far, at most $25: it now stops at 17:15 IST, about $24.90 |
-| **Total** | **about $36.10 so far, about $39 when the machine stops** |
+| One machine since 27 December: the networks with three-bit weights ($1.39), three compact networks (about $4.90), v5 to 100 billion positions, a small network, and all their games | about $22.00 so far, at most $26: it now stops at 19:45 IST, about $25.80 |
+| **Total** | **about $36.10 so far, about $40 when the machine stops** |
 
 **Paid in: $80.00**, of which $5.00 for the website and $75.00 to RunPod ($10.00, $25.00 and $40.00). Not included: Nova's first training on a rented 4-core machine, whose cost is not known yet.
 
@@ -30,7 +30,7 @@ As of 30 December 2026, 09:00 IST. Training costs are from RunPod's own balance,
 | 2026-12-28 | RunPod | Deposit, for v5's training to 50 and 100 billion positions and what follows | $40.00 | $40.00 paid in | Balance afterwards about $56 |
 | 2026-12-28 | RunPod | On the same machine: v5 trains on with smaller steps, from 20 to 50 billion positions and then to 100 billion, with games against ten rated engines | about $13 more from now to the end of the games. The training ends at $22 for the machine in all, and the machine stops itself on 30 December, 13:30 IST | not known yet | Decided by the author on 28 December. Replaces the 10 billion from nothing planned in the row above |
 | 2026-12-30 | RunPod | On the same machine, after v5's 100 billion positions and until it stops at 13:30 IST: a small experimental network, 704 neurons a side, hidden layers of 16 and 32, 200,050 inputs, trained for about six hours. Judged by blitz games against the same ten engines | the author's limit for the whole machine is now $25 instead of $22; about $23.40 expected when it stops | | |
-| 2026-12-30 | RunPod | On the same machine: the small network trains on past 15 billion positions, towards 30 billion | within the same limit of $25; the machine stops at 17:15 IST instead of 13:30 | | Decided by the author at noon, after its 5 billion copy did as well in blitz as v5 at 5 billion (3601 and 3598) |
+| 2026-12-30 | RunPod | On the same machine: the small network trains on past 15 billion positions, towards 30 billion | the author's limit for the machine is now $26 instead of $25; it stops at 19:45 IST instead of 13:30 | | Decided by the author at noon, after its 5 billion copy did as well in blitz as v5 at 5 billion (3601 and 3598) |
 
 Transfer and exchange fees get their own rows. Money left on an account is not spent, but cannot come back from RunPod (its deposits are not refundable), so it is noted under the payment.
 
