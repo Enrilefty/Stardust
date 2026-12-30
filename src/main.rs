@@ -18,7 +18,7 @@ const USAGE: &str = "usage: stardust [command] [--option value ...]
                       --engines path,path (extra Arena opponents)
   bench               fixed search benchmark
   perft <depth> [fen] count legal move sequences
-  epd                 solve positions from --file <path> with --movetime (ms) and --threads
+  epd                 solve positions from --file <path> with --movetime (ms) --threads --net
   gen-positions       NNUE data: --out (.bin for binary) --games --nodes --threads --seed --net
                       --syzygy (tablebase folder: ends games early)
   score-games         score fen|result lines from standard input with Stardust's search:
@@ -302,7 +302,7 @@ fn run_epd(_cmd: &str, o: &Options) -> CliResult {
     let mut solved = 0usize;
     let mut total = 0usize;
 
-    let evaluator = Evaluator::builtin();
+    let evaluator = o.evaluator("net")?;
 
     for line in lines {
         let line = line.trim();
