@@ -25,6 +25,63 @@ fn engine(input: &str) -> Vec<String> {
     out
 }
 
+/// Perft finishes without a bestmove. Read through quit to catch stray search output.
+fn perft_output(input: &str) -> String {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_stardust"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(child.stdin.as_mut().unwrap(), "{input}\nquit").unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(!text.lines().any(|line| line.starts_with("bestmove ")), "{text}");
+    text
+}
+
+#[test]
+fn perft_counts_each_root_without_playing_a_move() {
+    let out = perft_output("position startpos\ngo perft 0\ngo perft 1\ngo perft 2\nisready");
+    let mut lines = out.lines();
+    assert_eq!(lines.next(), Some("Nodes searched: 1"));
+    for count in [1, 20] {
+        let mut moves = Vec::new();
+        for _ in 0..20 {
+            let (mv, n) = lines.next().unwrap().split_once(": ").unwrap();
+            assert_eq!(n, count.to_string());
+            moves.push(mv);
+        }
+        moves.sort_unstable();
+        moves.dedup();
+        assert_eq!(moves.len(), 20);
+        assert!(moves.contains(&"e2e4") && moves.contains(&"g1f3"));
+        assert_eq!(lines.next().unwrap(), format!("Nodes searched: {}", 20 * count));
+    }
+    assert_eq!(lines.next(), Some("readyok"));
+    assert_eq!(lines.next(), None);
+}
+
+#[test]
+fn perft_uses_chess960_castling_notation() {
+    let out = perft_output(
+        "setoption name UCI_Chess960 value true\nposition fen 4k3/8/8/8/8/8/8/4K2R w K - 0 1\ngo perft 1",
+    );
+    assert!(out.lines().any(|line| line == "e1h1: 1"), "{out}");
+    assert!(!out.contains("e1g1:"));
+}
+
+#[test]
+fn perft_rejects_bad_depths_without_starting_a_search() {
+    let out = perft_output("go perft\ngo perft two\ngo perft -1\ngo perft 4294967295\nisready");
+    let mut lines = out.lines();
+    for _ in 0..4 {
+        assert!(lines.next().unwrap().starts_with("info string error: "), "{out}");
+    }
+    assert_eq!(lines.next(), Some("readyok"));
+    assert_eq!(lines.next(), None);
+}
+
 #[test]
 fn multipv_option_prints_one_line_per_rank() {
     let out = engine("uci\nsetoption name MultiPV value 3\nposition startpos\ngo depth 5\n");

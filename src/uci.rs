@@ -1,6 +1,7 @@
 //! UCI protocol front end.
 use crate::board::Board;
 use crate::eval::Evaluator;
+use crate::movegen::perft;
 use crate::nnue::Network;
 use crate::pruning::Pruning;
 use crate::search::{mate_in, Limits, Report, Searcher, DEFAULT_MOVE_OVERHEAD_MS};
@@ -234,8 +235,37 @@ impl Uci {
         Ok(())
     }
 
+    fn perft(&self, args: &[&str]) {
+        // Match the upper bound for go depth. An invalid count must not start a search.
+        let depth = match args {
+            [value] => value.parse::<u32>().ok(),
+            _ => None,
+        };
+        let Some(depth @ 0..=100) = depth else {
+            say("info string error: expected go perft <depth> with depth from 0 to 100");
+            return;
+        };
+        if depth == 0 {
+            say("Nodes searched: 1");
+            return;
+        }
+        let mut total = 0;
+        for &m in self.board.legal_moves().iter() {
+            let mut next = self.board;
+            next.make_move(m);
+            let count = perft(&next, depth - 1);
+            say(&format!("{}: {count}", m.uci(self.board.chess960)));
+            total += count;
+        }
+        say(&format!("Nodes searched: {total}"));
+    }
+
     fn go(&mut self, words: &[&str]) {
         self.halt();
+        if let Some(args) = words.strip_prefix(&["perft"]) {
+            self.perft(args);
+            return;
+        }
         let get = |name: &str| -> Option<u64> {
             let i = words.iter().position(|w| *w == name)?;
             words.get(i + 1)?.parse::<i64>().ok().map(|v| v.max(0) as u64)
