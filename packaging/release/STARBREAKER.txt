@@ -1,0 +1,36 @@
+Starbreaker 5.0
+===============
+
+A UCI chess engine written from scratch in Rust, by farilyaz. It is version 5 of
+Stardust, under the name it uses on the CCRL rating lists, where another engine
+is already called Stardust. Free software, GNU GPL version 3 (see LICENSE.txt).
+
+Source code and documentation: https://github.com/farilyaz/Stardust
+
+Which file to use
+-----------------
+  windows-x86-64-avx2 / linux-x86-64-avx2   processors with AVX2 (Intel Haswell,
+                                            AMD Zen or newer): use this one
+  windows-x86-64 / linux-x86-64             older ones (SSE4.2 and POPCNT needed)
+
+The network (155 MB) is inside the program: no other file is needed.
+
+Options
+-------
+  Hash          memory for remembered positions in MB, default 256
+  Threads       default 1
+  Ponder        default off
+  SyzygyPath    folder(s) with Syzygy endgame tables, none by default
+  UCI_Chess960  Fischer random chess
+
+No opening book is built in. Clocks with an increment, sudden death and a fixed
+number of moves (40/2, 40/15 and others) are supported.
+
+Training data
+-------------
+The network learned from about 100 billion positions of public Leela Chess Zero
+games, scored by Leela networks: data by the Leela Chess Zero project, rescored
+and published by xushawn, both under the Open Database License (ODbL 1.0).
+Stockfish's evaluations are not used for training.
+
+Endgame tables are read through Fathom (MIT).

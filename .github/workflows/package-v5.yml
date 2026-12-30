@@ -1,0 +1,59 @@
+# Packages version 5 for the CCRL lists, under its name there, Starbreaker: Windows and Linux builds
+# with the big network inside. Started by hand. The network comes from a release (a draft will do)
+# and the finished files go into the same release; publishing it is a person's decision.
+name: Package v5
+on:
+  workflow_dispatch:
+    inputs:
+      release: { description: "Release that holds the network", default: "v5.0.0" }
+      net: { description: "The network's file name there", default: "starbreaker-5.nnue" }
+      sha256: { description: "Its SHA-256", required: true }
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  STARDUST_NAME: Starbreaker 5.0
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, name: linux-x86-64-avx2, flags: "-C target-cpu=x86-64-v3" }
+          - { os: ubuntu-22.04, name: linux-x86-64, flags: "-C target-cpu=x86-64-v2" }
+          - { os: windows-latest, name: windows-x86-64-avx2, flags: "-C target-cpu=x86-64-v3 -C target-feature=+crt-static", exe: .exe }
+          - { os: windows-latest, name: windows-x86-64, flags: "-C target-cpu=x86-64-v2 -C target-feature=+crt-static", exe: .exe }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup toolchain install 1.95.0 --profile minimal && rustup default 1.95.0 && rustup component add llvm-tools
+      - name: Fetch the network
+        shell: bash
+        run: |
+          gh release download "${{ inputs.release }}" -R "$GITHUB_REPOSITORY" -p "${{ inputs.net }}" -O v5.nnue
+          echo "${{ inputs.sha256 }}  v5.nnue" | sha256sum -c
+          echo "STARDUST_NET=$(cygpath -m "$PWD/v5.nnue" 2>/dev/null || echo "$PWD/v5.nnue")" >> "$GITHUB_ENV"
+      - name: Build
+        shell: bash
+        run: JOBS=4 sh tools/pgo.sh
+        env:
+          RUSTFLAGS: ${{ matrix.flags }}
+      - name: Check it plays, with the right network
+        shell: bash
+        run: |
+          e=target/pgo/release/stardust${{ matrix.exe }}
+          printf 'uci\nisready\nsetoption name Hash value 64\ngo depth 14\nquit\n' > in.txt
+          "$e" < in.txt | tee play.log | tail -3
+          grep -q '^id name Starbreaker 5.0' play.log && grep -q '^bestmove' play.log
+          "$e" bench | tail -1 | tee bench.txt
+      - name: Package
+        shell: bash
+        run: |
+          d="starbreaker-5.0-${{ matrix.name }}"
+          mkdir "$d"
+          cp "target/pgo/release/stardust${{ matrix.exe }}" "$d/$d${{ matrix.exe }}"
+          cp packaging/release/STARBREAKER.txt "$d/README.txt"
+          cp LICENSE "$d/LICENSE.txt"
+          if [ -n "${{ matrix.exe }}" ]; then 7z a -tzip -bd "$d.zip" "$d" > /dev/null; else tar -czf "$d.tar.gz" "$d"; fi
+          sha256sum "$d".zip "$d".tar.gz 2>/dev/null || true
+          gh release upload "${{ inputs.release }}" "$d".* -R "$GITHUB_REPOSITORY" --clobber

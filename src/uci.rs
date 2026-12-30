@@ -101,7 +101,7 @@ pub fn run() {
         let words: Vec<&str> = line.split_whitespace().collect();
         match words.first().copied().unwrap_or("") {
             "uci" => {
-                say(concat!("id name Stardust ", env!("CARGO_PKG_VERSION")));
+                say(concat!("id name ", env!("ENGINE_NAME")));
                 say("id author farilyaz");
                 say("option name Hash type spin default 256 min 1 max 65536");
                 say("option name Threads type spin default 1 min 1 max 256");
