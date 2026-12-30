@@ -101,6 +101,43 @@ With 220 games the 15.5 billion copy stands at 3612 (3591 to 3634), and exactly 
 
 With more games the earlier networks stand at 3598 (3570 to 3624, 124 games, 5 billion) and 3624 (3598 to 3648, 120 games, 10 billion).
 
+**From 25 to 100 billion** (29 and 30 December), CCRL Blitz's clock, the same ten engines:
+
+| Positions | Estimate | 95% range | Games | Result | Error on unseen positions |
+|---:|---:|---|---:|---|---:|
+| 25 billion | 3619 | 3597 to 3638 | 240 | +37 =165 −38 | |
+| 30 billion | 3621 | 3593 to 3648 | 100 | +16 =68 −16 | |
+| 40 billion | 3633 | 3617 to 3650 | 360 | +69 =234 −57 | |
+| 50 billion, finished | 3639 | 3624 to 3655 | 410 | +73 =284 −53 | 0.00439 |
+| 60 billion | 3642 | 3629 to 3655 | 600 | +114 =405 −81 | |
+| 75 billion | 3640 | 3618 to 3664 | 160 | +29 =110 −21 | |
+| 90 billion | 3638 | 3622 to 3654 | 380 | +64 =269 −47 | |
+| **100 billion, finished** | **3655** | 3624 to 3689 | 100 | +22 =65 −13 | 0.00447 |
+
+Between 20 and 100 billion positions the estimates run from 3619 to 3655 and their margins overlap: no gain on a clock is proven after 20 billion.
+
+| Opponent | CCRL Blitz | v5 at 75 billion | v5 at 100 billion |
+|:---|---:|:---:|:---:|
+| Stockfish 19 | 3793 | +0 =8 −8 | +1 =6 −3 |
+| Reckless 0.9.0 | 3770 | +0 =11 −5 | +0 =7 −3 |
+| Berserk 13 | 3725 | +1 =12 −3 | +1 =7 −2 |
+| Viridithas 15.0.0 | 3679 | +2 =11 −3 | +0 =8 −2 |
+| Berserk 9 | 3632 | +2 =14 −0 | +3 =5 −2 |
+| Velvet 7.3.0 | 3614 | +4 =11 −1 | +2 =7 −1 |
+| Stockfish 11 | 3564 | +3 =12 −1 | +4 =6 −0 |
+| Koivisto 6.0 | 3488 | +6 =10 −0 | +5 =5 −0 |
+| Rice 7.0.0 | 3483 | +7 =9 −0 | +3 =7 −0 |
+| Marvin 6.3.0 | 3459 | +4 =12 −0 | +3 =7 −0 |
+| **All** | | **+29 =110 −21** | **+22 =65 −13** |
+
+At 100 billion v5 beat Stockfish 19 at this clock for the first time (White, 92 moves, from an opening about 0.9 pawns in White's favour).
+
+**Straight against its own 20 billion network**, 1,000 games each at 30,000 positions a move: 30 billion +24 ± 13, 40 billion +28 ± 13, 50 billion +43 ± 13. Against other engines on a clock the gain is much smaller. Games between copies of one engine overstate progress.
+
+**Slower formats.** CCRL 40/15: about 3575 (3524 to 3628) at 30 billion, 50 games, five engines; 3514 (3470 to 3557) at 75 billion, 48 games, only against Stockfish 19 (+0 =9 −7), Reckless (+1 =11 −4) and Berserk 13 (+1 =11 −4). Different opponents, so the two are not a trend. CCRL 40/2, which is Chess960: 3832 at 60 billion, 3872 (3834 to 3909) at 75, 3872 (3823 to 3920) at 90 billion, 98 games each; its scale is higher, with a leader at 4116. At 75 billion: Stockfish 19 +0 =6 −8, Reckless +0 =5 −9, Berserk 13 +0 =10 −4, Viridithas +1 =11 −2, Berserk 9 +4 =8 −2, Velvet +2 =11 −1, Marvin +6 =8 −0.
+
+**A small network with more inputs** (30 December, training): 704 neurons a side, hidden layers of 16 and 32, 200,050 inputs. The 49,840 new ones say which second piece stands behind the first on a line of a bishop, rook or queen, and which pieces a king stands beside. Engine, trainer and a separate reference agree. It searches about as many positions a second as v5 (332,000 against 346,000 on a loaded processor); the new inputs cost about 18%. Error 0.00521 after 4.0 billion positions, in the middle of its training.
+
 **What v5 still does not know.** Error of the score alone on 200,000 positions of each source (29 December, no error margins computed):
 
 | Positions, scored by | 10 billion | 20 billion |
@@ -396,7 +433,7 @@ The next network gets inputs for attack pairs: which piece attacks or protects w
 | Pieces and attack pairs | 95,000 |
 | Pieces by king zone and attack pairs | 93,000 |
 
-`scripts/feed.py` (branch `more-inputs`) keeps a training supplied with new positions using little disk: about 477,000 a second beside the three trainings. The files it reads hold an estimated 30 billion usable positions. They are Leela Chess Zero games scored by Leela's BT6 and BT4 networks, published by xushawn on Hugging Face under the ODbL licence.
+`tools/feed.py` keeps a training supplied with new positions using little disk: about 477,000 a second beside the three trainings. The files it reads hold an estimated 30 billion usable positions. They are Leela Chess Zero games scored by Leela's BT6 and BT4 networks, published by xushawn on Hugging Face under the ODbL licence.
 
 ### Thinking time: +10.7 ± 8.5
 

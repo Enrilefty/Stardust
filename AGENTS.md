@@ -10,8 +10,8 @@ Stardust is a UCI chess engine written from scratch in Rust, released under the 
 
 **Where the work is (since 28 December 2026):**
 
-- **v5 only.** The network with 150,210 inputs ([docs/NETWORK-5.md](docs/NETWORK-5.md)) is in training. Its engine code is on branch `attack-pairs`; its network file is over GitHub's 100 MB limit and is not in the repository. No more work on versions 3 and 4.
-- **`main`** has version 3's network and the present search. v5 comes to `main` when it is released.
+- **v5 only.** The network with 150,210 inputs ([docs/NETWORK-5.md](docs/NETWORK-5.md)) finished training at 100 billion positions on 30 December. Its network file is over GitHub's 100 MB limit and is not in the repository: `STARDUST_NET=/path/to/v5.nnue cargo build --release` builds it in. No more work on versions 3 and 4.
+- **`main`** has the code of v5 and the present search. Without `STARDUST_NET` a build has version 3's network inside.
 - **The search stays as it is.** Work on it ended on 28 December by the author's decision.
 - **StarWanderer**, the engine with a learned move pruner, is concluded and no longer in the code ([docs/archive/MOVE-PRUNER.md](docs/archive/MOVE-PRUNER.md)). Stardust's pruning is hand-written.
 - **Data:** Leela Chess Zero's public positions with Leela's evaluations. Stockfish's evaluations and the Lichess evaluation database are never used for training or tuning.

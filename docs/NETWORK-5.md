@@ -1,6 +1,6 @@
 # The v5 network: design
 
-Decided on 28 December 2026. Goal: the strongest network we can train, at most 200 MB, first for 10 billion positions, then for 500 billion or more while it keeps improving. It is in training since 28 December; results are in [EXPERIMENTS.md](EXPERIMENTS.md), and the code is on branch `attack-pairs`. The text below is the design as decided, with measurements added since.
+Decided on 28 December 2026. Goal: the strongest network we can train, at most 200 MB, first for 10 billion positions, then for 500 billion or more while it keeps improving. It was trained from 28 to 30 December 2026 and stopped at 100 billion; results are in [EXPERIMENTS.md](EXPERIMENTS.md), and the code is in `main`. The text below is the design as decided, with measurements added since.
 
 ![The v5 network](../assets/paper/network-5.svg)
 

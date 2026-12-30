@@ -32,7 +32,7 @@ Also known as **Starbreaker**, its name for the CCRL rating lists.
 
 Stardust looks ahead with an alpha–beta search and judges positions with its own neural network. The network gives two answers: **who is better, and how sure it is.** Where it is unsure, the search looks more carefully.
 
-Its newest version, **v5**, is in training now. We estimate it at **about 3640 Elo in blitz**. That is our own estimate, from 240 games against ten rated engines at 2 min + 1 s. It is not an official CCRL rating.
+Its newest version, **v5**, has finished its training on 100 billion positions. We estimate it at **about 3655 Elo in blitz** (3624 to 3689). That is our own estimate, from 100 games against ten rated engines at 2 min + 1 s. It is not an official CCRL rating.
 
 ![Estimated rating of version 5 as it trains](assets/paper/v5-strength.svg)
 
@@ -40,7 +40,7 @@ Its newest version, **v5**, is in training now. We estimate it at **about 3640 E
 
 | Version | Date | Elo (our estimates) | What is new |
 |:---|:---|---:|:---|
-| **5** (current, in training) | not released yet | **about 3640**, blitz | 150,210 inputs: attacks, exchanges, pawns and material as well as pieces. The version we will submit to CCRL |
+| **5** (current) | trained, not released yet | **about 3655**, blitz | 150,210 inputs: attacks, exchanges, pawns and material as well as pieces. The version we will submit to CCRL |
 | 4 | ended, not released | below version 3 | Three compact networks with hidden layers |
 | 3 | not released | about 3510, 40 moves a minute | Trained longer, with a new, leaner search |
 | [**2.0.0**](https://github.com/farilyaz/Stardust/releases/tag/v2.0.0) (latest download) | 26 December 2026 | about 3400 * | Trained on Leela Chess Zero's public data, much faster, better use of the clock |

@@ -6,7 +6,7 @@ What changed in the engine, newest first. Elo is from matches at 60 s + 0.6 s ag
 
 ### 2026-12-30
 
-- **Version 5 is in `main`.** The engine now plays v5's network: 150,210 inputs, 1,024 neurons a side, two hidden layers ([docs/NETWORK-5.md](docs/NETWORK-5.md)). It was trained on 100 billion Leela positions. We estimate it at about 3655 (3624 to 3689) in blitz, from 100 games against ten rated engines; the newest numbers are in the [notes](docs/NOTES.md).
+- **Version 5 is in `main`.** The engine can now play v5's network: 150,210 inputs, 1,024 neurons a side, two hidden layers ([docs/NETWORK-5.md](docs/NETWORK-5.md)). It was trained on 100 billion Leela positions. We estimate it at about 3655 (3624 to 3689) in blitz, from 100 games against ten rated engines; the newest numbers are in the [notes](docs/NOTES.md).
 - The network's file (155 MB) is over GitHub's limit for a repository, so it is not here: a plain build still has version 3's network inside and plays exactly as before (benchmark 228,498). `STARDUST_NET=/path/to/v5.nnue cargo build --release` builds v5 in, and `EvalFile` loads it.
 - A workflow packages v5 for Windows and Linux as **Starbreaker 5.0**, the name for the CCRL lists.
 - The engine can also read 49,840 more inputs, for an experimental small network in training: which piece stands behind another on a line, and which pieces a king stands beside.

@@ -1,10 +1,10 @@
 # Stardust: A Strong Chess Engine on a Small Budget, and What Did Not Work
 
-*The Stardust project, [github.com/farilyaz/Stardust](https://github.com/farilyaz/Stardust). Working paper, 29 December 2026. Stardust also goes by **Starbreaker**, the name planned for its CCRL listing.*
+*The Stardust project, [github.com/farilyaz/Stardust](https://github.com/farilyaz/Stardust). Working paper, 30 December 2026. Stardust also goes by **Starbreaker**, the name planned for its CCRL listing.*
 
 ## Abstract
 
-Stardust is a chess engine written from scratch in Rust, with an alpha–beta search and its own neural network evaluation. This paper describes its fifth version and the road to it, failures included. Version 5 reads the board through 150,210 inputs: the pieces, which piece attacks or protects which, how exchanges would end, pawn structure and material. It gives two answers, a score and **how wrong that score may be**, and the second one steers the search. After 20 billion training positions, its estimated rating at 2 min + 1 s is **3637** (95% range 3616 to 3656) on the scale of the CCRL Blitz list, from 240 games against ten rated engines. That is our own estimate, not a CCRL rating. All rented computing up to that point cost $19.20.
+Stardust is a chess engine written from scratch in Rust, with an alpha–beta search and its own neural network evaluation. This paper describes its fifth version and the road to it, failures included. Version 5 reads the board through 150,210 inputs: the pieces, which piece attacks or protects which, how exchanges would end, pawn structure and material. It gives two answers, a score and **how wrong that score may be**, and the second one steers the search. After 100 billion training positions, its estimated rating at 2 min + 1 s is **3655** (95% range 3624 to 3689) on the scale of the CCRL Blitz list, from 100 games against ten rated engines. That is our own estimate, not a CCRL rating. All rented computing cost about $31.
 
 Four findings stand out. First, what a network trained on moved strength more than its shape: one round on Leela Chess Zero's public positions gave +106.9 ± 28.0 Elo, while most new shapes lost. Second, lower training error does not promise a stronger engine: two of our most accurate networks lost by 45 and 71 Elo. Third, learning a few search settings from game results worked (+43 and +91 Elo), but every network we trained to decide which moves to search lost to hand-written rules. Fourth, a smaller search tree is not a better one. With the same network on both sides, Stockfish's search still beats ours by 127 to 160 Elo, which makes the search a large part of what separates us from the top.
 
@@ -20,7 +20,7 @@ Stardust asks how far a small project can go with public data, free cloud comput
 
 1. A network with 150,210 inputs, including *exchange verdicts* (is this piece lost if captures begin now?), and an account of what each group of inputs costs and explains (Section 3).
 2. A network that states its own expected error, used throughout the pruning (Sections 3.3 and 4).
-3. Strength against training volume for one design, from 2.5 to 20 billion positions, on a clock and against rated engines (Section 6).
+3. Strength against training volume for one design, from 2.5 to 100 billion positions, on a clock and against rated engines (Section 6).
 4. Measured negative results: wide networks with three-bit weights, two-stage and transformer-assisted evaluation, learned move pruning, and many smaller search trees (Sections 7 and 8).
 
 ## 2. The versions
@@ -31,7 +31,7 @@ Stardust asks how far a small project can go with public data, free cloud comput
 | 2.0.0 | released 26 December 2026 | the same shape, trained on Leela's scores | +151.6 ± 36.2 against 1.0.0 |
 | 3 | not released | the same shape, trained longer; a new, leaner search | 3510 ± 19, 40 moves a minute |
 | 4 | ended | three compact networks with hidden layers | weaker than version 3 on a clock |
-| **5** | **current, in training** | **150,210 inputs, hidden layers, score and doubt** | **3637 (3616–3656), 2 min + 1 s** |
+| **5** | **current, trained** | **150,210 inputs, hidden layers, score and doubt** | **3655 (3624–3689), 2 min + 1 s** |
 
 *Table 1. Versions 1 and 2 were measured at 60 s + 0.6 s. The ratings of versions 3 and 5 are our own estimates from games against engines on the CCRL lists. They come from different clocks and opponents, so they should not be subtracted.*
 
@@ -92,8 +92,8 @@ The rules are hand-written. Their 41 constants were learned from games (Section 
 |:---|---:|
 | Three networks of 25 and 26 December (Section 7.2) | $9.07 |
 | Wide networks with three-bit weights (Section 7.1) | $1.39 |
-| Compact networks of version 4, then version 5 to 20 billion positions | $8.74 |
-| **Rented computing in all, up to 28 December** | **$19.20** |
+| Compact networks of version 4, then version 5 to 100 billion positions, with all games | about $20.60 |
+| **Rented computing in all, up to 30 December** | **about $31.10** |
 
 *Table 3. Kaggle was free. One early rented processor is missing, because its cost was not recorded.*
 
@@ -109,7 +109,23 @@ For ratings, version 5 played ten engines from the CCRL Blitz list at that list'
 
 ![Estimated rating of version 5 against positions trained](assets/paper/v5-strength.svg)
 
-*Figure 2. Filled points were joined in order of training. The hollow point is a copy taken in mid-training, while the learning rate was still high.*
+*Figure 2. Filled points were joined in order of training. Hollow points are copies taken in mid-training, while the learning rate was still high.*
+
+| Opponent | CCRL Blitz | v5 at 75 billion | v5 at 100 billion |
+|:---|---:|:---:|:---:|
+| Stockfish 19 | 3793 | +0 =8 −8 | +1 =6 −3 |
+| Reckless 0.9.0 | 3770 | +0 =11 −5 | +0 =7 −3 |
+| Berserk 13 | 3725 | +1 =12 −3 | +1 =7 −2 |
+| Viridithas 15.0.0 | 3679 | +2 =11 −3 | +0 =8 −2 |
+| Berserk 9 | 3632 | +2 =14 −0 | +3 =5 −2 |
+| Velvet 7.3.0 | 3614 | +4 =11 −1 | +2 =7 −1 |
+| Stockfish 11 | 3564 | +3 =12 −1 | +4 =6 −0 |
+| Koivisto 6.0 | 3488 | +6 =10 −0 | +5 =5 −0 |
+| Rice 7.0.0 | 3483 | +7 =9 −0 | +3 =7 −0 |
+| Marvin 6.3.0 | 3459 | +4 =12 −0 | +3 =7 −0 |
+| **All** | | **+29 =110 −21** | **+22 =65 −13** |
+
+*Table 4a. Wins, draws and losses at 75 billion (160 games, 3640) and 100 billion (100 games, 3655).*
 
 | Opponent | CCRL Blitz | v5 at 20 billion |
 |:---|---:|:---:|
@@ -127,7 +143,7 @@ For ratings, version 5 played ten engines from the CCRL Blitz list at that list'
 
 *Table 4. Wins, draws and losses in 240 games, 24 against each engine. It fits a rating of 3637 (3616–3656).*
 
-The 10 billion network made +21 =79 −20 in 120 games, or 3624 (3598–3648). In the 110 games that both networks had played first, 20 billion made one point more, which proves nothing either way. Played directly, 1,000 games at 30,000 positions a move, 20 billion beat 10 billion by **+23 ± 12 Elo**. So more training still helps, though the gain has not yet been shown on a clock.
+The 10 billion network made +21 =79 −20 in 120 games, or 3624 (3598–3648). In the 110 games that both networks had played first, 20 billion made one point more, which proves nothing either way. Played directly, 1,000 games at 30,000 positions a move, 20 billion beat 10 billion by **+23 ± 12 Elo**. The 50 billion network beat the 20 billion one by +43 ± 13 in the same way. On a clock against other engines this hardly shows: the estimates at 50, 60, 75, 90 and 100 billion are 3639, 3642, 3640, 3638 and 3655, with overlapping margins. **No gain on a clock is proven after 20 billion positions.** Two causes are possible and we cannot separate them: the design may be near its limit, or the training, whose target and step sizes were changed several times and whose data changed at 50 billion, was not as good as one planned run.
 
 ### 6.3 Where games are lost
 

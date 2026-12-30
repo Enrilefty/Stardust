@@ -29,23 +29,28 @@ def save(name, w, h, title, body):
 
 def strength():
     w, h, left, right, top, bottom = 860, 480, 70, 650, 70, 420
-    x = lambda b: left + (right - left) * b / 22
+    x = lambda b: left + (right - left) * b / 106
     y = lambda e: bottom - (bottom - top) * (e - 3520) / 290
     s = [text(left, 28, "v5's estimated rating as it trains", 18, weight=700),
          text(left, 50, "Our own estimate at 2 min + 1 s, on CCRL Blitz's scale. Bars: 95%, chance only.", 13.5, MUTED)]
     for e in range(3550, 3801, 50):
         s += [line(left, y(e), right, y(e)), text(left - 10, y(e) + 5, f"{e:,}", 13, MUTED, "end")]
-    for b in (0, 5, 10, 15, 20):
+    for b in (0, 20, 40, 60, 80, 100):
         s.append(text(x(b), bottom + 24, str(b), 13, MUTED, "middle"))
     s.append(text((left + right) / 2, bottom + 46, "Training positions (billions)", 13.5, MUTED, "middle"))
     for e, name in ((3793, "Stockfish 19"), (3770, "Reckless 0.9.0"), (3725, "Berserk 13"), (3679, "Viridithas 15.0.0"), (3632, "Berserk 9"), (3564, "Stockfish 11")):
         s += [line(right, y(e), right + 12, y(e), GRAY, 2), text(right + 18, y(e) + 5, f"{name}, {e:,}", 13, MUTED)]
-    pts = [(2.5, 3570, 3533, 3607, 1), (5, 3598, 3570, 3624, 1), (10, 3624, 3598, 3648, 1), (15.5, 3612, 3591, 3634, 0), (20, 3637, 3616, 3656, 1)]
+    pts = [(2.5, 3570, 3533, 3607, 1), (5, 3598, 3570, 3624, 1), (10, 3624, 3598, 3648, 1), (15.5, 3612, 3591, 3634, 0), (20, 3637, 3616, 3656, 1),
+           (25, 3619, 3597, 3638, 0), (30, 3621, 3593, 3648, 0), (40, 3633, 3617, 3650, 0), (50, 3639, 3624, 3655, 1), (60, 3642, 3629, 3655, 0),
+           (75, 3640, 3618, 3664, 0), (90, 3638, 3622, 3654, 0), (100, 3655, 3624, 3689, 1)]
+    named = {2.5, 5, 10, 20, 50, 100}
     done = [p for p in pts if p[4]]
     s.append('<polyline fill="none" stroke="%s" stroke-width="2" points="%s"/>' % (BLUE, " ".join(f"{x(p[0]):.1f},{y(p[1]):.1f}" for p in done)))
     for b, e, lo, hi, full in pts:
-        s += [line(x(b), y(lo), x(b), y(hi), BLUE, 2), dot(x(b), y(e), full), text(x(b) + (10 if b > 5 else -10), y(e) + (20 if not full else -10), f"{e:,}", 14, anchor="start" if b > 5 else "end", weight=700)]
-    s.append(text(x(15.5), y(3574), "caught in mid-training", 12.5, MUTED, "middle"))
+        s += [line(x(b), y(lo), x(b), y(hi), BLUE, 2), dot(x(b), y(e), full)]
+        if b in named:
+            s.append(text(x(b) + 8, y(e) + (18 if b < 10 else -10), f"{e:,}", 14, weight=700))
+    s.append(text(x(62), y(3590), "hollow: copies caught in mid-training", 12.5, MUTED, "middle"))
     save("v5-strength.svg", w, h, "Estimated rating of v5 against positions trained", s)
 
 

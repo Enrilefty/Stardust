@@ -2,7 +2,7 @@
 
 Start here. This page says where Stardust stands, how it is built, what every training cost and gave, what we learned, and which file holds the details. It is kept up to date with every result; the diary at the end only grows.
 
-**Last updated:** 30 December 2026, night.
+**Last updated:** 30 December 2026, morning.
 
 ## Where things are written down
 
@@ -29,12 +29,17 @@ Start here. This page says where Stardust stands, how it is built, what every tr
 - **Licence:** GNU GPL, version 3, since 29 December 2026. Versions up to 2.0.0 were MIT. We still take no code or numbers from other engines.
 - **Direction since 28 December: v5 only.** No more work on version 3 or version 4.
 - **Goal:** stand level with Stockfish at full strength.
-- **Decided on 29 December:** v5's training ends at 100 billion positions, unless that network is much stronger. v5 then goes to CCRL as **Starbreaker 5**, without waiting for the top 20, after work on its single-processor speed and its use of the clock in every format. After that, a new architecture.
+- **v5 is finished** (30 December): 100 billion positions. It is packaged for Windows and Linux as **Starbreaker 5.0**; the author submits it to CCRL. Next: single-processor speed and the use of the clock, then a new architecture trained in one planned run.
 
 | Our own estimate on CCRL's scale | Rating | From |
 |---|---:|---|
-| **v5 at 75 billion, in mid-training, 2 min + 1 s** | **3648** (3617 to 3678) | 100 games, the same engines: +20 =67 −13 |
-| **v5 at 75 billion, CCRL 40/2 (Chess960)** | **3872** (3834 to 3909) | 98 games, seven engines: +13 =59 −26 |
+| **v5 at 100 billion, finished, 2 min + 1 s** | **3655** (3624 to 3689) | 100 games, ten rated engines: +22 =65 −13 |
+| **v5 at 100 billion, CCRL 40/2 (Chess960)** | **3913** (3845 to 3973) so far | the first 40 of 98 games, seven engines |
+| v5 at 90 billion, in mid-training, 2 min + 1 s | 3638 (3622 to 3654) | 380 games: +64 =269 −47 |
+| v5 at 90 billion, CCRL 40/2 (Chess960) | 3872 (3823 to 3920) | 98 games: +15 =55 −28 |
+| v5 at 75 billion, in mid-training, 2 min + 1 s | 3640 (3618 to 3664) | 160 games: +29 =110 −21 |
+| v5 at 75 billion, 40 moves in 15 minutes | 3514 (3470 to 3557) | 48 games against the three strongest engines only: +2 =31 −15 |
+| v5 at 75 billion, CCRL 40/2 (Chess960) | 3872 (3834 to 3909) | 98 games: +13 =59 −26 |
 | v5 at 60 billion, in mid-training, 2 min + 1 s | 3642 (3629 to 3655) | 600 games, the same engines: +114 =405 −81 |
 | **v5 at 50 billion, 2 min + 1 s** | **3639** (3624 to 3655) | 406 games, the same engines (+73 =284 −53 in 410) |
 | v5 at 40 billion, in mid-training, 2 min + 1 s | 3633 (3617 to 3650) | 360 games: +69 =234 −57 |
@@ -78,13 +83,14 @@ These are not CCRL ratings. The ranges cover chance only, not the choice of open
 | 27 Dec | 10,240 and 4,096 neurons, three-bit weights | RunPod, RTX 4090 | 1 billion each | $1.39 | too slow, and weaker at equal positions |
 | 27 and 28 Dec | Three compact networks (version 4) | RunPod, RTX 4090 | about 14 hours side by side | about $4.90 | weaker on a clock; ended |
 | 28 Dec | **v5** | the same machine | 10 billion, finished at 19:17 IST | inside the same $9 | error on unseen positions 0.00539 at 0.8 billion, 0.00486 at 5.2 billion, 0.00473 at 10 billion; 3624 on our CCRL Blitz estimate |
-| 28 to 30 Dec, running | v5 goes on | the same machine | finished 50 billion at 11:17 IST on 29 December; 100 billion about 07:15 IST on 30 December | planned: at most $22 for the machine | peak learning rate 0.0005 instead of 0.0014. Error on unseen positions 0.00456 at 20 billion, 0.00439 at 50 billion, about 0.0046 from 50 to 77 billion with larger steps and new data. Games at 60, 75, 90 and 100 billion |
+| 28 to 30 Dec | v5 goes on, to 100 billion | the same machine | 50 billion at 11:17 IST on 29 December, 100 billion at 07:34 IST on 30 December | inside about $23.60 for the machine | error on unseen positions 0.00456 at 20 billion, 0.00439 at 50 billion, 0.00447 at 100 billion; 3655 (3624 to 3689) on our CCRL Blitz estimate |
+| 30 Dec, running | Small network: 704 neurons a side, layers of 16 and 32, 200,050 inputs | the same machine | 4.0 billion at 09:00 IST, about 16 billion expected at 13:05 IST | the same | error 0.00521 at 4.0 billion, with large steps still; v5 had 0.00539 at 0.8 and 0.00486 at 5.2 billion. Blitz games follow |
 
 All positions and scores come from Leela Chess Zero's public data. Stockfish's evaluations are never used for training or tuning.
 
 ## Money
 
-On 28 December at 23:38 IST: **$80.00 paid in, $24.20 spent, $55.80 left at RunPod.** Spent: $5.00 for the website and $19.20 for rented graphics cards. Everything on Kaggle is free. Details, plans and the rules before each payment are in [SPENDING.md](SPENDING.md).
+On 30 December at 09:00 IST: **$80.00 paid in; about $36.10 spent on Stardust**, $5.00 of it for the website and $31.10 for rented graphics cards; about $37.70 when the machine stops at 13:30 IST. Everything on Kaggle is free. Details, plans and the rules before each payment are in [SPENDING.md](SPENDING.md).
 
 ## What we have learned
 
@@ -100,13 +106,18 @@ On 28 December at 23:38 IST: **$80.00 paid in, $24.20 spent, $55.80 left at RunP
 
 | What | Where | Until |
 |---|---|---|
-| v5's training | RunPod | 100 billion about 07:15 IST on 30 December; the machine stops itself at 13:30 IST |
+| The small network's training, then its games; v5's last 40/2 games | RunPod | the machine stops itself at 13:30 IST on 30 December |
 
-**Next:** v5's training and its tests against rated engines, with the present search; games at CCRL's speeds (2 min + 1 s; 40 moves in 15 minutes; 40 moves in 2 minutes, which is Chess960). Then single-processor speed and the clock, and the entry to CCRL.
+**Next:** single-processor speed and the clock, the entry to CCRL, then research for a new architecture.
 
 ## Diary
 
 ### 30 December 2026
+- **v5 finished 100 billion positions** at 07:34 IST. Blitz against the ten rated engines: 3655 (3624 to 3689), +22 =65 −13. Between 20 and 100 billion positions the estimates run from 3619 to 3655 and their margins overlap: no gain on a clock is proven after 20 billion.
+- **First win of v5 against Stockfish 19 at 2 min + 1 s**: with White, 92 moves. The opening from the book already favoured White by about 0.9 pawns, so it is a real win but one from a good start.
+- Its error on unseen positions, 0.00447, is a little above the 0.00439 at 50 billion. The likely reason is the newer and older Leela games that joined at 50 billion, while the test positions are of the first kind; not proven.
+- Looking back, the run was changed often: a target of 10, 20, 50 and then 100 billion, step sizes raised again after each, new data in the middle. That may have cost strength. The next network gets one planned run with one decay.
+- v5's code is in `main`, and a workflow packages it for Windows and Linux.
 - The author wants a small network trained in the hours the rented machine has left after 100 billion: 704 neurons a side, hidden layers of 16 and 32, about 200,000 inputs, saved so that it can learn on later. Limit for the machine: $25.
 - Built for it (branch `wide-inputs`): 49,840 more inputs, 200,050 in all. 41,440 say which second piece stands behind the first on a line of a bishop, rook or queen (pins, skewers, batteries); other engines have tried such inputs. 8,400 say which pieces a king stands beside. Engine, trainer and a separately written reference agree on thousands of positions. A quiet cost: the new inputs take about 18% of the speed, so the small network is so far about as fast as v5, not faster.
 - About 01:29 IST the rented machine started anew, most likely because a short test training used up its memory. v5 went on from a checkpoint two minutes old; twelve games were cut short and are left out.

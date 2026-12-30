@@ -4,17 +4,16 @@ Money for Stardust comes from its community, so every payment is written down he
 
 ## Everything so far
 
-As of 28 December 2026, 23:38 IST. Training costs are from RunPod's own balance, the website's from the author.
+As of 30 December 2026, 09:00 IST. Training costs are from RunPod's own balance, the website's from the author.
 
 | For | Spent |
 |---|---:|
 | The website, stardustchess.online | $5.00 |
 | First three big trainings: Basic, Doubletake and Mentor (25 and 26 December) | $9.07 |
-| Test of the networks with three-bit weights, 10,240 and 4,096 neurons (27 December) | $1.39 |
-| Three compact networks (about $4.90), then v5 on the same machine, training now (27 and 28 December) | $8.74 so far, about $23.40 when the machine stops on 30 December, at most $25 |
-| **Total** | **$24.20 so far, about $39 when the machine stops** |
+| One machine since 27 December: the networks with three-bit weights ($1.39), three compact networks (about $4.90), v5 to 100 billion positions, a small network, and all their games | about $22.00 so far, about $23.60 when it stops at 13:30 IST, at most $25 |
+| **Total** | **about $36.10 so far, about $37.70 when the machine stops** |
 
-**Paid in: $80.00**, of which $5.00 for the website and $75.00 to RunPod ($10.00, $25.00 and $40.00). **Left at RunPod: $55.80.** Not included: Nova's first training on a rented 4-core machine, whose cost is not known yet.
+**Paid in: $80.00**, of which $5.00 for the website and $75.00 to RunPod ($10.00, $25.00 and $40.00). Not included: Nova's first training on a rented 4-core machine, whose cost is not known yet.
 
 **The first run: $10.00 paid in, $9.07 of it used, $0.93 left** (RunPod's own balance, 26 December, 23:15 IST). All three trainings are finished, copied and checked. The machine was deleted the same evening, with the 2.0 billion prepared positions on its disk; preparing them again took 1.9 hours and $0.67 the first time.
 
