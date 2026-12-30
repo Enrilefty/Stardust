@@ -230,4 +230,65 @@ mod tests {
             assert_eq!(body, expected_body, "GET {path}");
         }
     }
+
+    #[test]
+    fn serves_the_home_page() {
+        let engine = test_engine();
+        let page = route("GET", "/", "", &engine);
+        assert_eq!(page.status, "200 OK");
+        assert_eq!(page.kind, "text/html; charset=utf-8");
+        assert_eq!(page.body, include_bytes!("../web/index.html"));
+    }
+
+    #[test]
+    fn serves_static_files_with_their_content_types() {
+        let engine = test_engine();
+        for (path, kind) in [
+            ("/style.css", "text/css; charset=utf-8"),
+            ("/app.js", "text/javascript; charset=utf-8"),
+            ("/logo.png", "image/png"),
+            ("/site.webmanifest", "application/manifest+json"),
+        ] {
+            let file = route("GET", path, "", &engine);
+            assert_eq!(file.status, "200 OK", "{path}");
+            assert_eq!(file.kind, kind, "{path}");
+            assert!(!file.body.is_empty(), "{path}");
+        }
+    }
+
+    #[test]
+    fn arena_returns_the_idle_match_as_json() {
+        let engine = test_engine();
+        let response = route("POST", "/api/arena", "", &engine);
+        assert_eq!(response.status, "200 OK");
+        assert_eq!(response.kind, "application/json");
+        let body = String::from_utf8(response.body).unwrap();
+        assert_eq!(body, engine.arena.state());
+        assert!(body.contains(r#""running":false"#));
+        assert!(body.contains(r#""opponents":[]"#));
+    }
+
+    #[test]
+    fn handle_accepts_a_local_origin_and_refuses_a_foreign_one() {
+        let engine = test_engine();
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        for (origin, status) in [
+            (format!("http://{address}"), "200 OK"),
+            ("https://example.org".to_owned(), "403 Forbidden"),
+        ] {
+            let mut client = TcpStream::connect(address).unwrap();
+            client.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let (server, _) = listener.accept().unwrap();
+            write!(
+                client,
+                "POST /api/arena HTTP/1.1\r\nHost: {address}\r\nOrigin: {origin}\r\nContent-Length: 0\r\n\r\n"
+            )
+            .unwrap();
+            handle(server, &engine).unwrap();
+            let mut line = String::new();
+            BufReader::new(client).read_line(&mut line).unwrap();
+            assert_eq!(line, format!("HTTP/1.1 {status}\r\n"), "{origin}");
+        }
+    }
 }
