@@ -107,11 +107,17 @@ On 30 December at 09:00 IST: **$80.00 paid in; about $36.10 spent on Stardust**,
 
 | What | Where | Until |
 |---|---|---|
-| The small network's training and its games, then the wide network's | RunPod | the machine stops itself at 14:30 IST on 31 December |
+| The small network's training and its games, then the wide network's | RunPod | the machine stops itself at 02:00 IST on 1 January |
 
 **Next:** single-processor speed and the clock, the entry to CCRL, then research for a new architecture.
 
 ## Diary
+
+### 31 December 2026
+
+- The wide network (2,048 neurons, 99,292 inputs, layers of 16, 32 and 32) reached 30 billion positions at 08:55 IST; error 0.00451 at the end, 0.00439 at its lowest, at 27 billion. Blitz against the ten engines, 100 games each: 3601 (3570 to 3631) at 5 billion, 3570 (3538 to 3602) at 10, 3597 (3561 to 3634) at 15, 3628 (3608 to 3650) at 20, 3613 (3575 to 3649) at 25, and 3632 (3601 to 3667) for the copy of 27 billion. Against v5 at 100 billion, 80 games each: +4 =57 -19 (-66 ± 27), +3 =64 -13 (-44 ± 27), +5 =63 -12 (-30 ± 32), +1 =72 -7 (-26 ± 23) and +8 =63 -9 (-4 ± 29) at 5, 10, 15, 20 and 25 billion.
+- The author: extend to 50 billion. It goes on along the curve a run planned for 50 billion would have had, so its steps grow once, from 0.00004 to 0.00053, and then only fall. The state at 30 billion is kept (`data/lean-2048/30b`).
+- Correction: the matches called "30 billion" of both new networks used the copies with the lowest error, 19 billion for the small one and 27 for the wide one. The true networks of 30 billion are being tested now. Those of v5 at 100 billion used its last state, as said.
 
 ### 30 December 2026
 - **v5 finished 100 billion positions** at 07:34 IST. Blitz against the ten rated engines: 3655 (3624 to 3689), +22 =65 −13. Between 20 and 100 billion positions the estimates run from 3619 to 3655 and their margins overlap: no gain on a clock is proven after 20 billion.
@@ -125,7 +131,7 @@ On 30 December at 09:00 IST: **$80.00 paid in; about $36.10 spent on Stardust**,
 - About 01:29 IST the rented machine started anew, most likely because a short test training used up its memory. v5 went on from a checkpoint two minutes old; twelve games were cut short and are left out.
 - The author wants a wide network next: 2,048 neurons with Stockfish's kind of inputs (pieces and attack pairs only) and one more hidden layer than v5, to 30 billion positions, started and tested without anyone present. Built on branch `wide-2048`; queued behind the small network.
 - Small network at 20 billion against v5 at 20 billion: +204 =211 -185 at 30,000 nodes a move (+11 ± 17), and +0 =65 -7 after 72 of 80 blitz games (-34 ± 23). It judges about as well and does worse on a clock.
-- Small network against v5 at 100 billion, blitz: its 15 billion copy +4 =64 -12 (-35 ± 25), its 25 billion copy +1 =65 -14 (-57 ± 29), and finished, at 30 billion, +12 =170 -18 (-10 ± 15). Against the ten engines, 100 games each: 3628 (3601 to 3659) at 25 billion, 3632 (3599 to 3667) at 30 billion. It was finished at 18:01 IST and is kept in `data/small-704`.
+- Small network against v5 at 100 billion, blitz: its 15 billion copy +4 =64 -12 (-35 ± 25), its 25 billion copy +1 =65 -14 (-57 ± 29), and its copy with the lowest error +12 =170 -18 (-10 ± 15). Against the ten engines, 100 games each: 3628 (3601 to 3659) at 25 billion, 3632 (3599 to 3667) for the copy with the lowest error. Correction of 31 December: these last two results were first noted as those of 30 billion positions, but the trainer's main file holds the copy with the lowest error, here that of 19 billion. It was finished at 18:01 IST and is kept in `data/small-704`.
 - The wide network's training began at 18:01 IST, at about 570,000 positions a second.
 
 ### 29 December 2026
